@@ -12,3 +12,6 @@ server/var/
 .snapshots/
 .archiver_shadow/
 _paste_events.jsonl
+records-local/
+*.pem
+*.key
