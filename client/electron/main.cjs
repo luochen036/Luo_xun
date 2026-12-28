@@ -33,7 +33,7 @@ async function openWindow() {
   })
   await window.loadFile(page)
   if (smoke) {
-    const title = await window.webContents.executeJavaScript("window.localFiles && document.title")
+    const title = await window.webContents.executeJavaScript("window.localFiles && document.querySelector('#app .gate, #app .workspace') && document.title")
     if (title !== '洛讯') throw new Error('Vue did not mount')
     console.log('Electron + Vue OK')
     app.quit()
