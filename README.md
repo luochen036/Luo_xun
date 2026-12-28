@@ -1,59 +1,60 @@
-# 洛讯
+# 洛讯 · LuoXun
 
-洛尘的计算机网络小学期
+局域网实验小组工作台：Electron 桌面软件、电脑网页和手机网页共用 Vue 3 + TypeScript 界面，Django REST Framework、Channels 与 MySQL 负责消息、文件和在线表格。仅用于授权的课程环境，不是公网服务。
 
-当前仅包含开发骨架。Electron、电脑网页和手机网页共用 Vue 3 + TypeScript 入口，已挂载 Pinia 和哈希路由。Django + DRF + Channels 通过 Uvicorn 提供 ASGI 入口。没有业务页面、API、WebSocket 业务路由或数据表；客户端不请求后端。
+## 从新克隆启动（Windows PowerShell）
 
-## Windows 本地启动
-
-基准环境：Node.js 24、npm 11、Python 3.12、MySQL 8.x。以下 PowerShell 命令均从仓库根目录执行。首次安装：
+在仓库根目录运行。验证环境为 Node.js 24、npm 11、Python 3.12、MySQL 8.3、Windows x64。先在 MySQL 上准备独立的 utf8mb4 数据库和仅有该库建表、迁移及读写权限的本地账号。自动测试需要独立 `test_<库名>` 库及相应权限。不要使用管理员账号运行项目，不要指定已有业务库作为测试库。
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r server/requirements.txt
 npm.cmd --prefix client ci
+npm.cmd --prefix client run build
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-分别在不同终端按需运行（Ctrl+C 停止服务）：
+在本机 `.env` 填写 `MYSQL_DATABASE`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_PORT`，设置稳定的随机 `DJANGO_SECRET_KEY`（至少 48 字节随机值）。进程环境变量优先。保持 `.env`、证书私钥、数据库和用户文件在 Git 之外。**已有本机配置不要覆盖。**
 
 ```powershell
-# 电脑网页：打开 Vite 输出的本机地址
-npm.cmd --prefix client run dev
-
-# 桌面：类型检查、构建并在 Electron 中打开本地页面
-npm.cmd --prefix client run desktop
-
-# 后端：仅监听回环地址，访问 http://127.0.0.1:8000/ 应返回 404
-.\.venv\Scripts\python.exe -m uvicorn config.asgi:application --app-dir server --port 8000
+.\.venv\Scripts\python.exe server/manage.py check --database default
+.\.venv\Scripts\python.exe server/manage.py migrate
+.\.venv\Scripts\python.exe scripts/serve.py
 ```
 
-客户端应显示“洛讯 / 项目骨架 · 暂无业务功能”。手机预览时，在授权的可信局域网内用以下命令**替代**默认网页启动命令，将示例 IP 换成本机实际局域网 IPv4，在手机浏览器打开输出的网络地址。不要向公网开放开发服务器。
+打开 http://127.0.0.1:8000/ 。同一个 Uvicorn 进程提供网页、REST 和 WebSocket。前端重建后重启服务。前端热更新可另开终端 `npm.cmd --prefix client run dev`，Vite 代理本机 8000 端口。仅本机回环使用 HTTP。
+
+- **桌面**：另开终端 `npm.cmd --prefix client run desktop`，在登录页填写服务地址。首次运行可能下载 Electron 运行时。`node scripts/portable.cjs` 从已构建的网页与本机 Electron 创建 `client/dist-portable/` 下的 Windows 便携目录并自检。分发**整个目录**，不是单个 exe，保留 Electron 与 Chromium 的许可文件。接收端以可用新文件名在 NTFS 上保存。
+- **多机和手机**：参照[局域网启动](docs/局域网启动.md)，替换最后一条启动命令为 `... scripts/serve.py --lan 本机私网IPv4`。仅在授权设备核验并信任测试 CA 后使用 HTTPS 地址；不要把数据库暴露到局域网。不要用 `localhost` 或多个浏览器窗口代替真机互测。
+
+## 使用顺序
+
+1. 各端分别创建账号（密码 8–128 字符）。在“消息 → ＋ 好友”中搜用户名，接收者在通讯录中同意。点击好友发起单聊；选两名以上好友新建群聊。聊天按服务端序号显示，未确认消息可用原编号重试，向上加载历史。
+2. 在“文件”选择好友，发送文件。网页上限 20 MiB，保存后重新选取该文件复核；桌面上限 512 MiB，分块大小 4 MiB。单个账号在同一终端和服务器一次保留一个任务。断线重连后核对分块；应用重启后使用原账号点击继续。文件校验通过才显示“已验证”。可定期执行 `server/manage.py expire_uploads` 清理失效分块。
+3. 在“协作”新建空间，输入用户名邀请，成员接受后打开同一表格。点击格子在编辑栏输入，回车或换格保存；可清空及增删行列。不同格保留，同格按服务端最终修订，已删除目标拒绝写入。离线草稿仅留在当前界面内存，离开或刷新前确认保存。每表最多 200 行 × 52 列，单格 1000 字符，编码后快照限 512 KiB。
+
+## 验证与记录
 
 ```powershell
-npm.cmd --prefix client run dev -- --host 192.168.1.100
-```
-
-## 检查
-
-```powershell
-npm.cmd --prefix client run smoke
 .\.venv\Scripts\python.exe -m pip check
-.\.venv\Scripts\python.exe server/manage.py check
+Push-Location server
+..\.venv\Scripts\python.exe manage.py test --keepdb
+Pop-Location
+node --test client/src/files/desktop.test.cjs client/src/collab/sheet.test.mjs
+npm.cmd --prefix client run smoke
 ```
 
-`smoke` 构建客户端并在隐藏的 Electron 窗口验证 Vue 挂载，成功后自动退出。空路由启动不访问数据库，不能代替数据库验证。
-
-### MySQL（独立检查）
-
-在本机准备专用数据库和有权访问该库的账号。通过当前进程环境变量设置 `MYSQL_HOST`（默认 127.0.0.1）、`MYSQL_PORT`（3306）、`MYSQL_DATABASE` 和 `MYSQL_USER`（均默认 luoxun）、`MYSQL_PASSWORD`（无默认凭据）。不要提交真实密码。示例使用交互输入，不把密码写入命令历史：
+以下命令需要**独立测试环境**的 8000 服务已启动，会生成合成账号、聊天、表格和文件，不要在正式库运行。浏览器脚本另需 Python Playwright 和 Microsoft Edge；桌面脚本用实际 Electron、合成文件和模拟选择框，注入一次请求失败，不等同真实断网。
 
 ```powershell
-$env:MYSQL_PASSWORD = (Get-Credential -UserName 'luoxun' -Message '输入本地项目数据库密码').GetNetworkCredential().Password
-try {
-    .\.venv\Scripts\python.exe server/manage.py check --database default
-} finally {
-    Remove-Item Env:MYSQL_PASSWORD
-}
+python -X utf8 scripts/browser_test.py
+Push-Location client
+$env:ELECTRON_RUN_AS_NODE=$null
+.\node_modules\.bin\electron.cmd electron/integration.cjs
+Pop-Location
 ```
 
-未配置账号时可能返回 1045；未建库时可能返回 1049。工程不会自动创建数据库或回退到 SQLite。开发阶段 `DJANGO_SECRET_KEY` 未指定时每次启动随机生成，启用持久会话前须由环境提供稳定值。正式部署另见[技术文档](docs/项目技术文档.md)。
+- [四项性能测量与复算](docs/性能测试.md) · [验收步骤与实测范围](docs/验收指南.md)
+- [原始技术设计和落地差异](docs/项目技术文档.md) · [开发记录与采集说明](docs/开发记录.md)
+
+框架负责视图、路由、数据库事务、鉴权组件、通信和构建；项目代码实现好友审批、消息顺序与去重、断点校验、表格有序修订和多端恢复。主要第三方项目：[Vue](https://vuejs.org/)、[Electron](https://www.electronjs.org/)、[Django](https://www.djangoproject.com/)、[DRF](https://www.django-rest-framework.org/)、[Channels](https://channels.readthedocs.io/)、[Simple JWT](https://django-rest-framework-simplejwt.readthedocs.io/)、[WhiteNoise](https://whitenoise.readthedocs.io/)、[Uvicorn](https://www.uvicorn.org/)、[cryptography](https://cryptography.io/)、[MySQL](https://www.mysql.com/)。依赖版本见 npm 锁文件和后端冻结清单，分发时遵守各依赖许可。
