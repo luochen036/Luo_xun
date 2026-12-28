@@ -27,7 +27,7 @@ const percent = computed(() => task.value?.size ? Math.floor(task.value.offset /
 if (!desktop) void refresh()
 onEvent(type => {
   if (type === 'sync' && retry.value && !busy.value) void resume()
-  if (type === 'sync' || type === 'transfer.updated' || type.startsWith('friend.')) void refresh()
+  if (type === 'sync' || type === 'transfer.updated' || type === 'friends.changed') void refresh()
 })
 function choose(event: Event, verify = false) {
   const input = event.target as HTMLInputElement
