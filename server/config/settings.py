@@ -1,17 +1,30 @@
 import os
 import secrets
 
-# Local bootstrap only: no persistent sessions or business data yet.
+from pathlib import Path
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(ROOT / '.env')
+MEDIA_ROOT = ROOT / 'server/var/objects'
+DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+USE_TZ = True
+TIME_ZONE = 'UTC'
+DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or secrets.token_urlsafe(48)
 DEBUG = False
-ALLOWED_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+ALLOWED_HOSTS = ['localhost', '127.0.0.1', '[::1]', *os.getenv('LAN_HOSTS','').split()]
 ROOT_URLCONF = 'config.urls'
-INSTALLED_APPS = ['channels', 'rest_framework']
-MIDDLEWARE = ['django.middleware.common.CommonMiddleware']
+INSTALLED_APPS = ['django.contrib.auth', 'django.contrib.contenttypes', 'channels', 'rest_framework', 'accounts']
+MIDDLEWARE = ['config.middleware.DesktopHeaders', 'django.middleware.common.CommonMiddleware']
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': ['accounts.authentication.Authentication'],
+    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
+    'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
+}
 ASGI_APPLICATION = 'config.asgi.application'
 CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
 
-# No database fallback: only `check --database default` needs a configured MySQL account.
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.mysql',
