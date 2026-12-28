@@ -1,5 +1,7 @@
-const { app, BrowserWindow } = require('electron')
+const { app, BrowserWindow, safeStorage, ipcMain } = require('electron')
 const path = require('node:path')
+const { pathToFileURL } = require('node:url')
+const fs = require('node:fs/promises')
 
 const smoke = process.argv.includes('--smoke')
 let window
@@ -7,13 +9,31 @@ let window
 async function openWindow() {
   window = new BrowserWindow({
     show: !smoke,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    width: 1220, height: 810, autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', event => event.preventDefault())
-  await window.loadFile(path.join(__dirname, '../dist/index.html'))
+  const page = path.join(__dirname, '../dist/index.html')
+  require('./files.cjs')(window)
+  ipcMain.handle('lx-session', async (event, origin, value) => {
+    const frame = event.senderFrame
+    if (!frame || frame !== window.webContents.mainFrame || frame.url.split('#')[0] !== pathToFileURL(page).href) throw Error('来源无效')
+    const file = path.join(app.getPath('userData'), 'lx-session.bin')
+    if (value === null) return fs.rm(file,{force:true})
+    if (!safeStorage.isEncryptionAvailable()) return
+    if (value === undefined) {
+      try {
+        const saved = JSON.parse(safeStorage.decryptString(await fs.readFile(file)))
+        if (saved.origin === origin) return saved.refresh
+      } catch { return }
+    } else if (typeof value === 'string' && value.length < 256) {
+      await fs.writeFile(file, safeStorage.encryptString(JSON.stringify({origin,refresh:value})))
+    }
+  })
+  await window.loadFile(page)
   if (smoke) {
-    const title = await window.webContents.executeJavaScript("document.querySelector('#app h1')?.textContent")
+    const title = await window.webContents.executeJavaScript("window.localFiles && document.title")
     if (title !== '洛讯') throw new Error('Vue did not mount')
     console.log('Electron + Vue OK')
     app.quit()
