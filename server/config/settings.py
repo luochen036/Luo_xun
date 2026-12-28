@@ -15,7 +15,7 @@ SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or secrets.token_urlsafe(48)
 DEBUG = False
 ALLOWED_HOSTS = ['localhost', '127.0.0.1', '[::1]', *os.getenv('LAN_HOSTS','').split()]
 ROOT_URLCONF = 'config.urls'
-INSTALLED_APPS = ['django.contrib.auth', 'django.contrib.contenttypes', 'channels', 'rest_framework', 'accounts']
+INSTALLED_APPS = ['django.contrib.auth', 'django.contrib.contenttypes', 'channels', 'rest_framework', 'accounts', 'chat', 'files', 'collab']
 MIDDLEWARE = ['config.middleware.DesktopHeaders', 'django.middleware.common.CommonMiddleware']
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': ['accounts.authentication.Authentication'],
