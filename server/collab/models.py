@@ -1,0 +1,60 @@
+import uuid
+
+from django.conf import settings
+from django.db import models
+
+
+class Space(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=80)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class SpaceMember(models.Model):
+    space = models.ForeignKey(Space, on_delete=models.CASCADE, related_name='members')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    joined_at = models.DateTimeField(null=True)  # NULL: invitation, no access
+
+    class Meta:
+        unique_together = ('space', 'user')
+
+
+def blank_sheet():
+    return {'rows': list(range(1, 17)), 'columns': list(range(1, 9)), 'cells': {}}
+
+
+class Sheet(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    space = models.ForeignKey(Space, on_delete=models.CASCADE, related_name='sheets')
+    title = models.CharField(max_length=80)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    revision = models.PositiveBigIntegerField(default=0)
+    # ponytail: small lab sheets only. Normalize sparse cells if snapshots exceed 512 KiB.
+    state = models.JSONField(default=blank_sheet)
+    next_axis_id = models.PositiveBigIntegerField(default=17)
+    presence_version = models.PositiveBigIntegerField(default=0)
+
+
+class SheetRevision(models.Model):
+    sheet = models.ForeignKey(Sheet, on_delete=models.CASCADE, related_name='revisions')
+    revision = models.PositiveBigIntegerField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    op_id = models.UUIDField()
+    operations = models.JSONField()
+    committed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [('sheet', 'revision'), ('sheet', 'op_id')]
+
+
+class Presence(models.Model):
+    sheet = models.ForeignKey(Sheet, on_delete=models.CASCADE, related_name='connections')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    connection_id = models.UUIDField()
+    seen = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ('sheet', 'user', 'connection_id')
