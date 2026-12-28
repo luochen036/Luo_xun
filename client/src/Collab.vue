@@ -1,0 +1,399 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { api, me, onEvent } from './api'
+import { advance, type Operation, type Revision, type Sheet } from './collab/sheet'
+
+type Person = { id: number; username: string; pending?: boolean }
+type Space = { id: string; name: string; owner_id: number; members: Person[]; sheets: Pick<Sheet, 'id' | 'title'>[] }
+type Directory = { spaces: Space[]; invites: { id: string; name: string; owner: string }[] }
+type Participants = { sheet_id: string; version: number; users: Person[] }
+type Page = { items: Revision[]; revision: number; has_more: boolean }
+const directory = ref<Directory>({ spaces: [], invites: [] })
+const spaceId = ref(''), space = computed(() => directory.value.spaces.find(s => s.id === spaceId.value))
+const owner = computed(() => space.value?.owner_id === me.value?.id)
+const sheet = shallowRef<Sheet>(), people = ref<Person[]>([]), author = ref('')
+const error = ref(''), offline = ref(false), busy = ref(false), saving = ref(false)
+const name = ref(''), title = ref(''), username = ref('')
+const row = ref(1), col = ref(1), input = ref<HTMLInputElement>()
+const cell = computed(() => `${row.value}:${col.value}`)
+const current = computed(() => sheet.value?.cells[cell.value] ?? '')
+const draft = ref<string>(), pending = shallowRef<{ op_id: string; ops: Operation[] }>()
+const dirty = computed(() => draft.value !== undefined || !!pending.value)
+const status = computed(() => saving.value ? '同步中' : pending.value ? '待重试' : dirty.value ? '未保存' : '已保存')
+const label = (i: number) => (i >= 26 ? 'A' : '') + String.fromCharCode(65 + i % 26)
+const address = computed(() => sheet.value && label(sheet.value.columns.indexOf(col.value)) + (sheet.value.rows.indexOf(row.value) + 1))
+let alive = true, ticket = 0, generation = 0, connection = '', presenceVersion = -1
+let syncing = false, again = false, timer: number
+
+function leave() {
+  generation++
+  if (sheet.value) void api(`sheets/${sheet.value.id}/presence`, 'DELETE', { connection_id: connection }).catch(() => {})
+  sheet.value = undefined
+  people.value = []
+  author.value = ''
+  draft.value = pending.value = undefined
+  saving.value = offline.value = false
+}
+function back() {
+  if (saving.value || (dirty.value && !confirm('离开将放弃未确认的本地修改，确定离开？'))) return
+  leave()
+  error.value = ''
+}
+function fail(e: unknown) {
+  error.value = e instanceof Error ? e.message : '请求失败，请稍后重试'
+}
+async function action(work: () => Promise<void>) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try { await work() } catch (e) { fail(e) } finally { busy.value = false }
+}
+async function list(preferred?: string) {
+  const id = ++ticket
+  const result = await api<Directory>('spaces')
+  if (id !== ticket || !alive) return
+  directory.value = result
+  if (sheet.value && !space.value) {
+    leave()
+    error.value = '你已不在此协作空间内。'
+  }
+  if (preferred || !space.value) spaceId.value = preferred || result.spaces[0]?.id || ''
+}
+function createSpace() {
+  void action(async () => {
+    const created = await api<{ id: string }>('spaces', 'POST', { name: name.value })
+    name.value = ''
+    await list(created.id)
+  })
+}
+function membership(path: string, method = 'POST', select?: string) {
+  void action(async () => {
+    await api(`spaces/${path}`, method, { username: username.value })
+    username.value = ''
+    await list(select)
+  })
+}
+function remove(member: Person) {
+  if (confirm(`确定${member.pending ? '撤销邀请' : '移除成员'}「${member.username}」？`)) {
+    membership(`${spaceId.value}/members/${member.id}`, 'DELETE')
+  }
+}
+async function open(id: string) {
+  const gen = ++generation
+  const value = await api<Sheet>(`sheets/${id}`)
+  if (!alive || generation !== gen || !space.value?.sheets.some(s => s.id === id)) return
+  if (!crypto.randomUUID) throw new Error('请在受信任的 HTTPS 环境中打开表格')
+  connection = crypto.randomUUID()
+  presenceVersion = -1
+  sheet.value = value
+  row.value = value.rows[0]
+  col.value = value.columns[0]
+  void beat()
+  void sync()
+}
+function createSheet() {
+  void action(async () => {
+    const made = await api<{ id: string }>(`spaces/${spaceId.value}/sheets`, 'POST', { title: title.value })
+    title.value = ''
+    await list()
+    await open(made.id)
+  })
+}
+function presence(data: Participants) {
+  if (data.sheet_id !== sheet.value?.id || data.version < presenceVersion) return
+  people.value = data.users
+  presenceVersion = data.version
+}
+async function beat() {
+  const gen = generation
+  if (!sheet.value) return
+  try {
+    const data = await api<Participants>(`sheets/${sheet.value.id}/presence`, 'POST', { connection_id: connection })
+    if (gen === generation) presence(data)
+  } catch {
+    if (gen === generation) offline.value = true
+  }
+}
+function replace(next: Sheet) {
+  if (!next.rows.includes(row.value) || !next.columns.includes(col.value)) {
+    if (dirty.value) error.value = '所选行或列已被删除，修改不能写入其他位置。'
+    draft.value = undefined
+    if (!next.rows.includes(row.value)) row.value = next.rows[0]
+    if (!next.columns.includes(col.value)) col.value = next.columns[0]
+  }
+  sheet.value = next
+}
+function receive(data: Revision) {
+  if (!sheet.value || data.sheet_id !== sheet.value.id || data.revision <= sheet.value.revision) return true
+  const next = advance(sheet.value, data)
+  if (!next) return false
+  const received = Date.now()
+  replace(next)
+  if (pending.value?.op_id === data.op_id && me.value?.id === data.actor_id) {
+    draft.value = pending.value = undefined
+    error.value = ''
+  }
+  void nextTick(() => console.info('sheet.applied', JSON.stringify({ sheet_id: next.id, op_id: data.op_id,
+    revision: next.revision, committed_at: data.committed_at, received_ms: received, rendered_ms: Date.now() })))
+  author.value = space.value?.members.find(m => m.id === data.actor_id)?.username || `成员 ${data.actor_id}`
+  return true
+}
+// A gap is a hint to pull, never permission to jump the local cursor.
+async function sync() {
+  if (!sheet.value) return
+  if (syncing) { again = true; return }
+  syncing = true
+  const gen = generation, path = `sheets/${sheet.value.id}`
+  try {
+    do {
+      again = false
+      const page = await api<Page>(`${path}/revisions?after_rev=${sheet.value.revision}`)
+      if (gen !== generation) return
+      if (!page.items.every(receive) || (!page.items.length && page.revision > sheet.value.revision)) {
+        const next = await api<Sheet>(path)
+        if (gen !== generation) return
+        if (next.revision >= sheet.value.revision) replace(next)
+        again = true
+      } else if (page.has_more) again = true
+      offline.value = false
+    } while (again)
+  } catch {
+    if (gen === generation) offline.value = true
+  } finally {
+    syncing = false
+    if (again && gen !== generation) void sync()
+  }
+}
+async function save(op?: Operation) {
+  if (!sheet.value || saving.value) return false
+  if (!crypto.randomUUID) { error.value = '请在受信任的 HTTPS 环境中编辑表格'; return false }
+  if (!pending.value) {
+    const target = { row_id: row.value, col_id: col.value }
+    if (!op && draft.value === undefined) return true
+    const value = draft.value
+    const edit: Operation = value ? { type: 'set_cell', ...target, value } : { type: 'clear_cell', ...target }
+    pending.value = { op_id: crypto.randomUUID(), ops: [op ?? edit] }
+  }
+  const gen = generation
+  saving.value = true
+  error.value = ''
+  try {
+    console.info('sheet.submit', JSON.stringify({ sheet_id: sheet.value.id, op_id: pending.value.op_id, sent_ms: Date.now() }))
+    const data = await api<Revision>(`sheets/${sheet.value.id}/operations`, 'POST', pending.value)
+    if (gen !== generation) return false
+    draft.value = pending.value = undefined
+    if (!receive(data)) void sync()
+    return true
+  } catch (e) {
+    if (gen !== generation) return false
+    if (!pending.value) return true // WebSocket confirmed before the HTTP response was lost.
+    fail(e)
+    const code = (e as { status?: number }).status
+    if (code && code >= 400 && code < 500) pending.value = undefined
+    void sync()
+    return false
+  } finally {
+    if (gen === generation) saving.value = false
+  }
+}
+async function choose(r: number, c: number) {
+  if (saving.value || (dirty.value && !(await save()))) return
+  if (!sheet.value?.rows.includes(r) || !sheet.value.columns.includes(c)) return
+  row.value = r
+  col.value = c
+  await nextTick()
+  input.value?.select()
+}
+function structure(axis: 'row' | 'column', remove = false) {
+  if (remove && !confirm('整行或整列数据将一起移除，确定删除？')) return
+  if (remove) void save(axis === 'row' ? { type: 'delete_row', row_id: row.value } : { type: 'delete_column', col_id: col.value })
+  else void save({ type: axis === 'row' ? 'insert_row' : 'insert_column', after_id: axis === 'row' ? row.value : col.value })
+}
+function discard() {
+  if (pending.value && !confirm('请求可能已提交，放弃重试并以服务器为准？')) return
+  pending.value = draft.value = undefined
+  error.value = ''
+  void sync()
+}
+function refresh() {
+  void list().catch(fail)
+  void sync()
+  void beat()
+}
+onEvent((type, data) => {
+  if (type === 'sync') refresh()
+  if (type === 'space.changed') void list().catch(fail)
+  if (type === 'sheet.presence.snapshot') presence(data)
+  if (type === 'sheet.revised' && !receive(data)) void sync()
+})
+function warn(event: BeforeUnloadEvent) {
+  if (dirty.value) event.preventDefault()
+}
+onMounted(() => {
+  void action(() => list())
+  timer = window.setInterval(beat, 12000)
+  window.addEventListener('beforeunload', warn)
+})
+onUnmounted(() => {
+  alive = false
+  leave()
+  clearInterval(timer)
+  window.removeEventListener('beforeunload', warn)
+})
+</script>
+
+<template>
+  <section class="collab">
+    <div v-if="error" class="notice" role="alert">{{ error }} <button @click="error = ''">关闭</button></div>
+    <div v-if="!sheet" class="directory">
+      <aside>
+        <small>LAB / WORKSPACES</small>
+        <h2>协作空间</h2>
+        <form @submit.prevent="createSpace">
+          <input v-model.trim="name" aria-label="新空间名称" placeholder="新空间名称" maxlength="80" required>
+          <button :disabled="busy || !name" class="primary">创建</button>
+        </form>
+        <section v-for="invite in directory.invites" :key="invite.id" class="invite">
+          <strong>{{ invite.name }}</strong><p>{{ invite.owner }} 邀请你协作</p>
+          <button :disabled="busy" @click="membership(`${invite.id}/accept`, 'POST', invite.id)">接受邀请</button>
+        </section>
+        <nav aria-label="我的空间">
+          <button v-for="(s,i) in directory.spaces" :key="s.id" :aria-current="s.id === spaceId" :disabled="busy" @click="spaceId = s.id; username = title = ''">
+            <small>{{ String(i + 1).padStart(2, '0') }}</small><span>{{ s.name }}</span><b>{{ s.sheets.length }}</b>
+          </button>
+        </nav>
+      </aside>
+      <article v-if="space">
+        <small>SPACE / {{ owner ? '所有者' : '编辑成员' }}</small>
+        <h2>{{ space.name }}</h2>
+        <h3>在线表格</h3>
+        <form @submit.prevent="createSheet">
+          <input v-model.trim="title" aria-label="表格标题" placeholder="例如：实验采样记录" maxlength="80" required>
+          <button class="primary" :disabled="busy || !title">新建表格</button>
+        </form>
+        <p v-if="!space.sheets.length">还没有表格。创建后，空间内的成员都能填写。</p>
+        <button v-for="item in space.sheets" :key="item.id" class="file" :disabled="busy" @click="action(() => open(item.id))">
+          <i aria-hidden="true"></i><span>{{ item.title }}</span><small>打开 ↗</small>
+        </button>
+        <h3>空间成员</h3>
+        <form v-if="owner" @submit.prevent="membership(`${spaceId}/members`)">
+          <input v-model.trim="username" aria-label="邀请用户名" placeholder="输入已注册用户名" maxlength="150" required>
+          <button :disabled="busy || !username">发送邀请</button>
+        </form>
+        <div v-for="m in space.members" :key="m.id" class="person">
+          <span>{{ m.username }}{{ me?.id === m.id ? '（我）' : '' }}</span>
+          <small>{{ m.id === space.owner_id ? '所有者' : m.pending ? '待确认' : '可编辑' }}</small>
+          <button v-if="owner && m.id !== space.owner_id" class="danger" :disabled="busy" @click="remove(m)">{{ m.pending ? '撤销邀请' : '移除' }}</button>
+        </div>
+      </article>
+      <article v-else class="empty">
+        <i aria-hidden="true"></i>
+        <h2>{{ busy ? '正在读取…' : '一起记录实验数据' }}</h2>
+        <p>新建空间，邀请组员加入；也可以接受已有的空间邀请。</p>
+      </article>
+    </div>
+    <div v-else class="editor">
+      <header>
+        <button @click="back" :disabled="saving">← 空间</button>
+        <h2>{{ sheet.title }}</h2>
+        <small role="status">R{{ sheet.revision }} · {{ status }}</small>
+      </header>
+      <div class="presence">
+        <strong>参与者 {{ people.length }}</strong>
+        <span v-for="person in people" :key="person.id">{{ person.username }}{{ person.id === me?.id ? '（我）' : '' }}</span>
+        <small v-if="author">最近编辑：{{ author }}</small>
+      </div>
+      <div v-if="offline" class="notice" role="status">连接中断，表格和参与者可能不是最新状态。<button @click="refresh">重新连接</button></div>
+      <div class="tools">
+        <button :disabled="dirty" @click="structure('row')">下方插行</button>
+        <button :disabled="dirty" @click="structure('column')">右侧插列</button>
+        <button class="danger" :disabled="dirty || sheet.rows.length === 1" @click="structure('row', true)">删行</button>
+        <button class="danger" :disabled="dirty || sheet.columns.length === 1" @click="structure('column', true)">删列</button>
+      </div>
+      <form class="formula" @submit.prevent="save()">
+        <label for="sheet-input">{{ address }}</label>
+        <input id="sheet-input" ref="input" :value="draft ?? current" :disabled="saving || !!pending" maxlength="1000" placeholder="输入后回车保存" @input="draft = ($event.target as HTMLInputElement).value" @keydown.esc="discard">
+        <button v-if="dirty" type="button" :disabled="saving" @click="discard">放弃</button>
+        <button v-else type="button" :disabled="!current" @click="draft = ''; save()">清空</button>
+        <button class="primary" :disabled="!dirty || saving">{{ pending && !saving ? '重试' : '保存' }}</button>
+      </form>
+      <div class="grid">
+        <table :aria-label="sheet.title">
+          <thead><tr><th></th><th v-for="(c, j) in sheet.columns" :key="c" scope="col" :class="{active:c === col}">{{ label(j) }}</th></tr></thead>
+          <tbody><tr v-for="(r, i) in sheet.rows" :key="r">
+            <th scope="row" :class="{active:r === row}">{{ i + 1 }}</th>
+            <td v-for="(c,j) in sheet.columns" :key="c">
+              <button :aria-label="`${label(j)}${i + 1} ${sheet.cells[`${r}:${c}`] ?? ''}`" :aria-pressed="row === r && col === c" @click="choose(r,c)">{{ row === r && col === c && draft !== undefined ? draft : sheet.cells[`${r}:${c}`] }}</button>
+            </td>
+          </tr></tbody>
+        </table>
+      </div>
+      <footer>{{ sheet.rows.length }} 行 × {{ sheet.columns.length }} 列 · 换格自动保存 · 同格以服务端最后提交为准</footer>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.collab { height:100%; width:100%; min-width:0; display:flex; flex-direction:column; color:var(--ink); overflow:hidden; container-type:inline-size }
+.directory { min-height:0; flex:1; display:grid; grid-template-columns:clamp(240px,26%,340px) minmax(0,1fr) }
+aside,article { padding:clamp(18px,3cqw,40px); min-width:0; overflow:auto; overflow-wrap:anywhere }
+aside { background:#173f3406; border-right:1px solid var(--line); padding-inline:20px }
+h2,h3,p { margin:0; color:inherit }
+h2 { margin:8px 0 26px; font-size:clamp(22px,3cqw,32px); letter-spacing:.02em }
+h3 { font-size:16px; margin:32px 0 14px }
+small,footer,p { color:var(--muted); font-size:13px }
+small,footer,.formula label,th { font-family:Consolas,monospace; font-variant-numeric:tabular-nums }
+small { letter-spacing:.04em }
+form,header,.tools,.presence,.person,.file,nav button,.notice { display:flex; align-items:center; gap:10px }
+form { max-width:540px; margin-bottom:18px }
+input,span,header h2 { min-width:0; flex:1 }
+button { white-space:nowrap; font-size:14px; background:transparent; color:inherit; border:1px solid var(--line); padding:9px 13px; border-radius:7px }
+button:not(:disabled):hover { background:#e1eee7; color:#144b3f }
+button:disabled { cursor:not-allowed; opacity:.48 }
+.primary,nav button[aria-current=true] { background:var(--accent); color:white; border-color:transparent }
+.danger { color:#954a35 }
+nav button,.file { width:100%; text-align:left; padding:14px 12px; border-color:transparent; white-space:normal }
+nav button { margin-top:5px }
+nav small,nav b { color:inherit; opacity:.75; font-weight:400 }
+.invite,.notice { padding:12px; background:#fff1d3; color:#754811; margin:8px 0 }
+.notice { margin:0; justify-content:space-between; overflow-wrap:anywhere }
+.invite p { margin:8px 0 }
+.file,.person { border-radius:0; border-bottom:1px solid var(--line); padding-block:14px }
+.file span { font-weight:600 }
+i { display:block; width:28px; height:24px; background:linear-gradient(var(--accent) 23%, transparent 23%), repeating-linear-gradient(to right, transparent 0 30%, var(--accent) 30% 34%), repeating-linear-gradient(transparent 0 30%,var(--accent) 30% 34%); border:2px solid var(--accent); border-radius:3px }
+.empty { text-align:center; align-content:center; background:radial-gradient(#2e5f4120 1px,transparent 1px) center / 20px 20px }
+.empty i { margin:0 auto 30px; scale:1.6; rotate:-8deg }
+.empty h2 { margin-bottom:12px }
+.editor { padding:18px; flex:1; min-height:0; display:flex; flex-direction:column; gap:12px }
+header h2 { margin:0; font-size:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.presence,.tools { overflow:auto; white-space:nowrap; flex-shrink:0; font-size:13px }
+.presence span { flex:none; color:#225f48; border-left:2px solid #72b999; padding-left:7px }
+.presence small { margin-left:auto }
+.formula { max-width:none; margin:0 }
+.formula label { font-weight:bold; min-width:3em; text-align:center }
+.grid { flex:1; min-height:0; overflow:auto; border:1px solid var(--line); background:var(--paper) }
+table { border-spacing:0; width:100%; font-size:14px }
+th,td { padding:0; border:solid var(--line); border-width:0 1px 1px 0 }
+th { background:#edf0e9; font-weight:500; color:var(--muted); height:32px; position:sticky; z-index:1 }
+th:first-child { left:0; min-width:44px }
+thead th { top:0 }
+thead th:first-child { z-index:2 }
+th.active { color:white; background:var(--accent) }
+td { min-width:122px; max-width:190px }
+td button { display:block; text-align:left; width:100%; height:38px; border:0; border-radius:0; overflow:hidden; text-overflow:ellipsis; padding:6px 10px; white-space:pre }
+td button[aria-pressed=true] { background:#edf8ed; box-shadow:inset 0 0 0 2px var(--accent) }
+@container (max-width:680px) {
+  .directory { display:block; overflow:auto }
+  aside,article { padding:18px; border-right:none; overflow:visible }
+  aside { border-bottom:1px solid var(--line) }
+  nav { display:flex; gap:5px; overflow:auto }
+  nav button { width:auto; white-space:nowrap; padding:10px }
+  .editor { padding:10px; gap:8px }
+  header h2 { font-size:16px }
+  .tools,.formula,header { gap:5px }
+  button { font-size:13px; padding:10px 8px }
+  .formula label { min-width:2.4em }
+  footer { font-size:11px }
+  td button { height:44px }
+}
+</style>
