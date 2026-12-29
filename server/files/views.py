@@ -77,8 +77,10 @@ def snapshot(upload):
 def create_upload(request):
     fields = validated(NewUpload, request.data)
     size = fields['size']
-    if size > MAX_SIZE:
-        return Response({'detail': '文件不能超过 512 MiB'}, status=413)
+    from ops.settings_store import get_setting
+    limit_mb = get_setting('max_upload_mb')
+    if size > limit_mb * 1024 ** 2:
+        return Response({'detail': f'文件不能超过 {limit_mb} MiB（当前管理员上传上限）'}, status=413)
     file = FileObject.objects.create(owner=request.user, **fields)
     upload = UploadSession.objects.create(file=file, chunk_size=CHUNK_SIZE,
                                           total_chunks=(size + CHUNK_SIZE - 1) // CHUNK_SIZE)

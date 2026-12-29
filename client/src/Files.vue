@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { api, me, onEvent } from './api'
+import { api, config, me, onEvent } from './api'
 import { desktop, useTransfer, webLimit, type Transfer } from './files/transfer'
 
 const friends = ref<{ id: number; username: string }[]>([])
@@ -62,7 +62,7 @@ const clock = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit
       </div>
       <div class="instructions">
         <strong>发送文件</strong>
-        <p>{{ desktop ? '单文件或文件夹（含清单）≤ 512 MiB · 支持续传' : '单文件 ≤ 20 MiB · 保存后需重新选取复核' }}</p>
+        <p>{{ desktop ? `单文件或文件夹（含清单）≤ ${Math.min(512, config.max_upload_mb)} MiB · 支持续传` : `单文件 ≤ ${Math.min(20, config.max_upload_mb)} MiB · 保存后需重新选取复核` }}</p>
       </div>
       <select v-model="recipient" aria-label="接收人" :disabled="busy || !!task || !friends.length">
         <option :value="0" disabled>{{ friends.length ? '选择好友' : '请先添加好友' }}</option>

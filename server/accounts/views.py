@@ -27,7 +27,8 @@ def web(request):
 
 def profile(user):
     mode, text = preference(user.pk)
-    return {'id': user.pk, 'username': user.username, 'status': mode, 'text': text}
+    return {'id': user.pk, 'username': user.username, 'status': mode, 'text': text,
+            'role': 'admin' if user.is_staff and user.is_active else 'user'}
 
 
 def issue(session):
@@ -46,6 +47,9 @@ def login(request, register=False):
         raise ValidationError({'detail': '用户名 1–32 字，密码 8–128 字'})
     name = name.strip()
     if register:
+        from ops.settings_store import get_setting
+        if not get_setting('registration_enabled'):
+            raise PermissionDenied('管理员暂未开放新用户注册')
         if not all(c.isalnum() or c in '_@.+-' for c in name):
             raise ValidationError({'detail': '用户名仅支持文字、数字及 _@.+-'})
         try:

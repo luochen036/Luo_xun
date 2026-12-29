@@ -1,7 +1,9 @@
 """Optional UI integration check against a running local test instance, not cross-device evidence."""
+import os
 import secrets
 from playwright.sync_api import sync_playwright, expect
 
+ORIGIN = os.environ.get('LX_TEST_ORIGIN', 'http://127.0.0.1:8000')
 
 def click(page, text):
     page.get_by_text(text, exact=True).first.click()
@@ -15,7 +17,7 @@ def run(browser):
         page = browser.new_page(viewport={'width': 390 if i == 1 else 1280, 'height': 820})
         page.set_default_timeout(7500)
         page.on('pageerror', lambda err: failures.append(str(err)))
-        page.goto('http://127.0.0.1:8000')
+        page.goto(ORIGIN)
         click(page, '没有账号？创建一个')
         page.locator('.signin input').first.fill(name)
         page.locator('input[type=password]').fill(secrets.token_urlsafe(12))

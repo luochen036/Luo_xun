@@ -4,7 +4,9 @@ declare global {
   interface Window { lxSession?: (origin:string, value?:string|null) => Promise<string|undefined> }
 }
 export type PresenceStatus = 'online' | 'offline' | 'custom'
-type Profile = {id:number,username:string,status?:PresenceStatus,text?:string}
+export type PublicConfig = {site_name:string; announcement:string; registration_enabled:boolean; max_upload_mb:number}
+export const config = ref<PublicConfig>({site_name:'洛讯', announcement:'', registration_enabled:true, max_upload_mb:512})
+type Profile = {id:number,username:string,status?:PresenceStatus,text?:string,role?:'admin'|'user'}
 type Session = {user:Profile,access:string,refresh?:string}
 type Handler = (type:string,data:any) => void
 export const desktop = !!window.lxSession
@@ -61,6 +63,9 @@ export async function raw(path:string,init:RequestInit={}):Promise<Response> {
 export async function api<T=unknown>(path:string,method='GET',body?:unknown):Promise<T> {
   return decode<T>(await raw(path,json(method,body)))
 }
+export async function loadConfig() {
+  try { config.value = await decode<PublicConfig>(await request('config', {method:'GET'})) } catch { /* keep defaults */ }
+}
 export async function login(origin:string,username:string,password:string,register:boolean) {
   if (desktop) {
     const url=new URL(origin)
@@ -108,6 +113,7 @@ async function connect() {
       last=Date.now()
       const {type,data}=JSON.parse(e.data)
       if(type==='hello'){ attempt=0;online.value=true;emit('sync') }
+      else if(type==='config.changed'){ config.value=data; emit(type,data) }
       else if(type!=='pong')emit(type,data)
     }
     pulse=window.setInterval(()=>{
@@ -119,3 +125,4 @@ async function connect() {
 window.addEventListener('offline',()=>{online.value=false;socket?.close()})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden && me.value)emit('sync')})
 window.setInterval(()=>{if(me.value && !document.hidden)emit('sync')},15000)
+window.setInterval(()=>{if(!me.value && !document.hidden)void loadConfig()},8000)

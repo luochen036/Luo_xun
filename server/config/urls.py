@@ -13,4 +13,5 @@ urlpatterns = [path('api/v1/', include([
     path('', include('chat.urls')),
     path('', include('files.urls')),
     path('', include('collab.urls')),
+    path('', include('ops.urls')),
 ]))]

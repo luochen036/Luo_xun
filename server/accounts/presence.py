@@ -20,6 +20,12 @@ def preference(user_id):
     return (row.mode, row.text) if row else ('online', '')
 
 
+def counts():
+    with _lock:
+        return {'online_users': sum(1 for channels in _connections.values() if channels),
+                'ws_connections': sum(len(channels) for channels in _connections.values())}
+
+
 def effective(user_id, connected=None):
     if connected is None:
         with _lock:

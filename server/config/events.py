@@ -24,6 +24,12 @@ def notify(users, kind, data):
     transaction.on_commit(send, robust=True)
 
 
+def notify_all(kind, data):
+    def send():
+        async_to_sync(get_channel_layer().group_send)('broadcast', {'type': 'deliver', 'payload': {'type': kind, 'data': data}})
+    transaction.on_commit(send, robust=True)
+
+
 def revoke(sid):
     async_to_sync(get_channel_layer().group_send)(f'login.{sid}', {'type': 'revoked'})
 
@@ -59,7 +65,7 @@ class Realtime(AsyncJsonWebsocketConsumer):
             self.uid, self.sid = pair
             if not await self.valid():
                 return await self.close(code=4401)
-            self.groups = [f'user.{self.uid}', f'login.{self.sid}']
+            self.groups = [f'user.{self.uid}', f'login.{self.sid}', 'broadcast']
             for group in self.groups:
                 await self.channel_layer.group_add(group, self.channel_name)
             await self.send_json({'type':'hello'})

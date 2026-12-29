@@ -51,6 +51,31 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 - 同一账号多连接只计一次在线；`presence.changed` 只发送给本人和已确认好友，不推送给陌生人。重新连接后若状态事件丢失，`GET /api/v1/friends` 会返回最新实际状态。
 - 连接登记沿用当前单进程内存通道层，只支持一个 Uvicorn worker；若以后改为多 worker，需将在线连接登记迁移到共享存储。手动选择「离线」只隐藏在线状态和自定义内容，不会关闭实时连接，仍能接收消息。
 
+### 管理员控制台（独立入口）
+
+更新后先安装新增的 `psutil==7.2.2`（见 `server/requirements.txt`），执行 `migrate`、`npm.cmd --prefix client run build` 并重启单个 Uvicorn 进程。
+
+1. **创建管理员**（密码不写入仓库或命令行参数）：
+
+```powershell
+$env:LX_ADMIN_PASSWORD = '至少8位的强密码'
+.\.venv\Scripts\python.exe server/manage.py set_admin sysadmin_lx --create
+Remove-Item Env:LX_ADMIN_PASSWORD
+```
+
+已有普通账号可用 `set_admin 用户名` 提升；`--revoke` 撤销管理员身份但保留普通账号；`--reset-password` 配合 `LX_ADMIN_PASSWORD` 重置密码。管理员账号同时具备 `is_staff` 与 `is_superuser`。
+
+2. **进入方式**：浏览器访问 `http://127.0.0.1:8000/#/admin`（局域网地址同理），使用管理员账号登录独立深色控制台。桌面端先用管理员账号登录普通工作台，再点击左侧「管理」按钮进入。普通账号访问时显示“需要管理员权限”；所有 `/api/v1/admin/*` 接口均由服务端校验 `IsAdminUser`，匿名请求返回 401，普通用户返回 403。
+3. **实时监测与数据大屏**：管理员通过 `WS /ws/admin`（30 秒一次性票据）连接，服务端每 2 秒采集并推送样本；首屏通过 `GET /api/v1/admin/overview` 获取当前状态和最近 60 个采样点，连接断开自动重连并在离线期间降级为轮询。大屏展示在线用户 / WebSocket 连接数、注册用户、群聊、今日与累计消息、完成传输、已保存文件、对象目录大小、协作空间 / 表格 / 文档 / 资源数；CPU / 内存 / 进程 RSS / 线程 / 运行时长、磁盘占用、数据库版本与响应延迟、API 请求总数 / 错误数 / 平均耗时 / 每分钟速率、Python / Django 版本与 Git 短提交。支持全屏显示与手机窄屏布局。
+4. **指标范围**：所有数值来自当前服务进程与同机操作系统（psutil、Django 数据库查询、内存请求计数、在线连接统计），不是多机集群监控；历史曲线只保留最近 60 个采样点，服务重启后清空。截图见 [管理员数据大屏](docs/screenshots/admin-dashboard.png)。
+5. **系统设置**：管理员在控制台右侧修改并保存，保存后即写入数据库、记录操作审计并通过 `config.changed` 通知在线客户端：
+   - 站点名称（1–30 字）：显示在登录页、侧边栏和普通工作台；
+   - 系统公告（0–300 字）：显示在所有在线工作台底部，可手动关闭；
+   - 开放新用户注册（开关）：关闭后登录页隐藏注册入口，服务端也会拒绝 `/auth/register`；未登录页面每 8 秒拉取公开配置，管理员重新开放后无需刷新即可恢复入口；
+   - 上传上限（1–512 MiB）：影响服务端新文件 / 文件夹上传初始化上限；桌面端文件夹封装能力上限仍为 512 MiB。
+
+   设置通过 `GET/PUT /api/v1/admin/settings` 读写，操作记录通过 `GET /api/v1/admin/audit` 查询（保存在 `OpsAudit` 表）。公开接口 `GET /api/v1/config` 只返回上述四项设置，不要求登录。管理员连接、采样任务和实时广播同样依赖单进程内存通道层，仍只支持一个 Uvicorn worker。
+
 ### 协作空间共享资源（选做 13）
 
 更新服务端后先执行 `.\.venv\Scripts\python.exe server/manage.py migrate`，重新构建前端并重启服务。进入「协作 → 选择空间 → 共享资源」。所有已加入的成员均可上传、下载、重命名、移动和删除，邀请未接受者没有访问权。变更通过 WebSocket 通知，重连及前台定期同步会重新读取清单。
@@ -83,6 +108,7 @@ npm.cmd --prefix client run smoke
 python -X utf8 scripts/browser_test.py
 python -X utf8 scripts/docs_test.py
 python -X utf8 scripts/presence_test.py
+$env:LX_ADMIN_USERNAME='测试管理员用户名'; $env:LX_ADMIN_PASSWORD='测试管理员密码'; python -X utf8 scripts/admin_test.py
 Push-Location client
 $env:ELECTRON_RUN_AS_NODE=$null
 .\node_modules\.bin\electron.cmd electron/integration.cjs
@@ -90,6 +116,8 @@ $env:ELECTRON_RUN_AS_NODE=$null
 .\node_modules\.bin\electron.cmd electron/integration.cjs --folder --library
 Pop-Location
 ```
+
+`scripts/admin_test.py` 会修改系统设置并在结束时恢复原值，只应在隔离测试库运行；若使用 `LX_TEST_ORIGIN` 可指向非 8000 端口。默认未设置管理员账号变量时脚本不会运行。
 
 - [四项性能测量与复算](docs/性能测试.md) · [验收步骤与实测范围](docs/验收指南.md)
 - [原始技术设计和落地差异](docs/项目技术文档.md) · [开发记录与采集说明](docs/开发记录.md)
