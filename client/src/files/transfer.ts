@@ -12,16 +12,18 @@ interface Upload {
   missing_indices: number[]; status: string; server_sha256: string
 }
 interface Task {
+  parent?: string | null
   folder?: boolean
   key: string; name: string; sha: string; size: number; offset: number; disconnected?: string
   recipient?: number; upload?: string; file?: File
   transfer?: string; object?: string; saved?: boolean; digest?: string
 }
+export type Download = Pick<Transfer, 'id' | 'file_id' | 'name' | 'size' | 'server_sha256' | 'folder'>
 type Local = {
   restore(scope: string): Promise<Task | null>
-  pick(scope: string, recipient: number): Promise<Task | null>
-  pickFolder(scope: string, recipient: number): Promise<Task | null>
-  save(scope: string, item: Transfer): Promise<Task | null>
+  pick(scope: string, recipient: number | string | null): Promise<Task | null>
+  pickFolder(scope: string, recipient: number | string | null): Promise<Task | null>
+  save(scope: string, item: Download): Promise<Task | null>
   resume(scope: string, key: string): Promise<Task>
   read(scope: string, key: string, offset: number, size: number): Promise<Uint8Array<ArrayBuffer>>
   append(scope: string, key: string, offset: number, data: Uint8Array): Promise<void>
@@ -49,9 +51,11 @@ export function saveBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000)
 }
 
-export function useTransfer(refresh: () => void) {
+export function useTransfer(refresh: () => void, space?: string) {
   const owner = me.value!.id
-  const scope = `${serverBase}|${owner}`
+  const account = `${serverBase}|${owner}`
+  const scope = space ? `${account}|space:${space}` : account
+  const library = space ? `spaces/${space}/resources` : ''
   const task = ref<Task | null>(null)
   const busy = ref(false), retry = ref(false), phase = ref(''), error = ref('')
   const records: string[] = []
@@ -59,7 +63,7 @@ export function useTransfer(refresh: () => void) {
   const session = new AbortController()
   onBeforeUnmount(() => session.abort())
   function active() {
-    if (session.signal.aborted || me.value?.id !== owner || scope !== `${serverBase}|${owner}`) throw Error('登录状态已变更')
+    if (session.signal.aborted || me.value?.id !== owner || account !== `${serverBase}|${owner}`) throw Error('登录状态已变更')
   }
   function trace(t: Task, event: string, chunk = 0, index = 0, offset = t.offset) {
     if (local) return local.checkpoint(scope, t.key, event, t.upload || '', offset, chunk, index)
@@ -110,9 +114,14 @@ export function useTransfer(refresh: () => void) {
     phase.value = '服务器合并并校验'
     const done = await json<Upload>(`files/uploads/${t.upload}/complete`, { sha256: t.sha })
     if (done.status !== 'completed' || done.server_sha256 !== t.sha) throw Error('服务器摘要不一致，未发送')
-    await json('transfers', { file_id: done.file_id, recipient_id: t.recipient })
+    if (library) {
+      const row = await json<{name:string}>(library, { file_id: done.file_id, parent: t.parent, name: t.name })
+      phase.value = `已共享「${row.name}」`
+    } else {
+      await json('transfers', { file_id: done.file_id, recipient_id: t.recipient })
+      phase.value = '已发送，等待接收方复核'
+    }
     await trace(t, 'sent')
-    phase.value = '已发送，等待接收方复核'
   }
   async function download(t: Task) {
     if (!t.saved && !t.digest) {
@@ -121,7 +130,8 @@ export function useTransfer(refresh: () => void) {
       for (let index = Math.floor(t.offset / block); t.offset < t.size || (!t.size && index === 0); index++) {
         const end = Math.min(t.offset + block, t.size)
         await trace(t, 'request', end - t.offset, index)
-        const res = await request(`files/${t.object}/content`, t.size ? { headers: { Range: `bytes=${t.offset}-${end - 1}` } } : {})
+        const url = library ? `${library}/${t.transfer}/content` : `files/${t.object}/content`
+        const res = await request(url, t.size ? { headers: { Range: `bytes=${t.offset}-${end - 1}` } } : {})
         const range = `bytes ${t.offset}-${end - 1}/${t.size}`
         if (res.headers.get('etag') !== `"${t.sha}"` || (t.size && (res.status !== 206 || res.headers.get('content-range') !== range))) {
           await res.body?.cancel()
@@ -144,11 +154,17 @@ export function useTransfer(refresh: () => void) {
           throw Error('下载校验失败，请重新下载')
         }
         saveBlob(blob, t.name)
-        phase.value = '待验证 · 保存后请重新选择该文件复核'
+        phase.value = library ? '下载内容校验通过，已交给浏览器保存' : '待验证 · 保存后请重新选择该文件复核'
         return
       }
       t.digest = await local.finish(scope, t.key)
       t.saved = t.digest === t.sha
+    }
+    if (library) {
+      if (t.digest && t.digest !== t.sha) throw Error('本地校验失败，请重试')
+      await trace(t, 'verified')
+      phase.value = '已保存 · SHA-256 校验通过'
+      return
     }
     phase.value = '提交本地校验结果'
     const result = await json<Transfer>(`transfers/${t.transfer}/verification`, { sha256: t.digest || t.sha })
@@ -192,7 +208,7 @@ export function useTransfer(refresh: () => void) {
       if (!session.signal.aborted) refresh()
     }
   }
-  function send(recipient: number, file?: File, folder = false) {
+  function send(recipient: number | string | null, file?: File, folder = false) {
     return run(async () => {
       if (local && folder) {
         phase.value = '选择文件夹并生成传输快照'
@@ -205,10 +221,11 @@ export function useTransfer(refresh: () => void) {
         if (sha !== task.value.sha || file!.size !== task.value.size) throw Error('不是原始文件，不能续传')
         return { ...task.value, file }
       }
-      return { key: '', name: file!.name, size: file!.size, sha, offset: 0, recipient, file }
+      const target = typeof recipient === 'number' ? { recipient } : { parent: recipient }
+      return { key: '', name: file!.name, size: file!.size, sha, offset: 0, ...target, file }
     })
   }
-  function receive(item: Transfer, file?: File) {
+  function receive(item: Download, file?: File) {
     return run(async () => {
       if (local) return local.save(scope, { ...item })
       if (item.size > webLimit || !crypto.subtle) throw Error('请使用桌面端，或在 HTTPS 网页收取 20 MiB 以内的文件')

@@ -68,6 +68,35 @@ def run(browser):
     for page in pages:
         expect(page.locator('td button').first).to_have_text('样本 01')
     print('three-user collaboration OK')
+    for page in pages:
+        click(page, '← 空间')
+        click(page, '共享资源')
+    click(a, '新建目录')
+    a.locator('.library dialog input').fill('原始数据')
+    click(a, '确认新建目录')
+    for page in pages:
+        expect(page.locator('.library .link')).to_have_text('原始数据 ›')
+    a.locator('.library input[type=file]').set_input_files({'name':'测试.txt','mimeType':'text/plain','buffer':b'hello library'})
+    expect(b.locator('.library article strong')).to_have_text('测试.txt')
+    b.locator('.library article:has(strong)').get_by_text('重命名', exact=True).click()
+    b.locator('.library dialog input').fill('记录.txt')
+    click(b, '确认重命名')
+    expect(c.locator('.library article strong')).to_have_text('记录.txt')
+    c.locator('.library article:has(strong)').get_by_text('移动', exact=True).click()
+    c.locator('.library dialog select').select_option(index=1)
+    click(c, '确认移动')
+    for page in pages:
+        expect(page.locator('.library article strong')).to_have_count(0)
+        page.locator('.library .link').click()
+        expect(page.locator('.library article strong')).to_have_text('记录.txt')
+    with b.expect_download() as pending:
+        b.locator('.library article').get_by_text('下载', exact=True).click()
+    assert pending.value.suggested_filename == '记录.txt' and pending.value.path().read_bytes() == b'hello library'
+    click(c, '删除')
+    click(c, '确认删除')
+    for page in pages:
+        expect(page.locator('.library article')).to_have_count(0)
+    print('library upload, rename, move, download, delete and live visibility OK')
     for page in [a,b]:
         click(page,'文件')
     for source,target,name in [(a,b,names[1]),(b,a,names[0])]:

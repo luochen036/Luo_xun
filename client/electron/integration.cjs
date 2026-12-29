@@ -7,6 +7,7 @@ const { setTimeout: delay } = require('node:timers/promises')
 const root = fs.mkdtempSync(path.join(app.getPath('temp'), 'lx-check-'))
 app.setPath('userData', root)
 const folder = process.argv.includes('--folder')
+const library = process.argv.includes('--library')
 const src = path.join(root, folder ? '实验数据' : 'synthetic.bin'), dst = path.join(root, folder ? '收到的目录' : 'received.bin')
 const sample = Buffer.alloc(100 * 1024 * 1024, 97)
 const digest = data => createHash('sha256').update(data).digest('hex')
@@ -25,7 +26,7 @@ const users = ['a','b'].map(letter=>({username:letter+randomUUID().slice(0,12),p
 async function post(route,body,token='') {
   const r=await fetch('http://127.0.0.1:8000/api/v1/'+route,{method:'POST',body:JSON.stringify(body),headers:{'X-LX-Client':'desktop','Content-Type':'application/json',Authorization:token?'Bearer '+token:''}})
   if(!r.ok) throw Error(`${route}: ${r.status}`)
-  return r.json()
+  return r.status === 204 ? undefined : r.json()
 }
 require('./main.cjs')
 app.once('browser-window-created', (_,win)=>{
@@ -40,25 +41,40 @@ app.once('browser-window-created', (_,win)=>{
       await wait(`!!document.querySelector('.signin .enter:enabled')`)
       await js(`document.querySelectorAll('.signin input').forEach((el,i)=>{el.value=${JSON.stringify(['http://127.0.0.1:8000',user.username,user.password])}[i];el.dispatchEvent(new Event('input'))});document.querySelector('.enter').click()`)
       await wait(`!!document.querySelector('.identity .live')`)
-      await js(`document.querySelectorAll('.rail button')[1].click()`)
+      await js(`document.querySelectorAll('.rail button')[${library ? 2 : 1}].click()`)
+      if (library) {
+        await wait(`!!document.querySelector('.sections')`)
+        await js(`document.querySelector('.sections button:last-child').click()`)
+      }
     }
     try {
       const [a,b]=await Promise.all(users.map(u=>post('auth/register',u)))
       const invite=await post('friends/requests',{to_user_id:b.user.id},a.access)
       await post(`friends/requests/${invite.id}/accept`,{},b.access)
+      if (library) {
+        const {id}=await post('spaces',{name:'资料库联调'},a.access)
+        await post(`spaces/${id}/members`,{username:users[1].username},a.access)
+        await post(`spaces/${id}/accept`,{},b.access)
+      }
       await login(users[0])
+      if (!library) {
       await wait(`!!document.querySelector('.files select:enabled option:nth-child(2)')`)
       await js(`const select=document.querySelector('.files select');select.selectedIndex=1;select.dispatchEvent(new Event('change'));`)
-      await js(`const original=window.fetch; window.fetch=(url,...args)=>{if(String(url).endsWith('/chunks/12')){window.fetch=original;throw new TypeError('test interruption')}return original(url,...args)}; document.querySelectorAll('.dispatch button')[${folder ? 1 : 0}].click()`)
-      await wait(`!!document.querySelector('.activity .actions button')`)
+      }
+      const buttons=library ? '.library .bar button' : '.dispatch button'
+      const progress=library ? '.library .progress' : '.activity'
+      await wait(`!!document.querySelector('${buttons}:enabled')`)
+      await js(`const original=window.fetch; window.fetch=(url,...args)=>{if(String(url).endsWith('/chunks/12')){window.fetch=original;throw new TypeError('test interruption')}return original(url,...args)}; document.querySelectorAll('${buttons}')[${folder ? 1 : 0}].click()`)
+      await wait(`!!document.querySelector('${progress} button')`)
       if(await js(`document.querySelector('progress')?.value`) !== 48*1024**2) throw Error('Expected 48 MiB checkpoint: '+await js(`document.querySelector('.activity').innerText`))
-      await js(`document.querySelector('.activity .actions button').click()`)
-      await wait(`document.querySelector('.activity')?.innerText.includes('已发送')`)
+      await js(`document.querySelector('${progress} button').click()`)
+      await wait(`document.querySelector('${progress}')?.innerText.includes('${library?'已共享':'已发送'}') && !document.querySelector('${progress} progress')`)
       await js(`document.querySelector('.rail button:last-child').click()`)
       await login(users[1])
-      await wait(`!!document.querySelector('.files article button:enabled')`)
-      await js(`document.querySelector('.files article button').click()`)
-      await wait(`!!document.querySelector('.files .completed')`)
+      const button=library ? '.library article .actions button' : '.files article button'
+      await wait(`!!document.querySelector('${button}:enabled')`)
+      await js(`document.querySelector('${button}').click()`)
+      await wait(library ? `document.querySelector('.library .progress')?.innerText.includes('已保存')` : `!!document.querySelector('.files .completed')`)
       if (folder) {
         const tree = base => fs.readdirSync(base, {recursive:true}).sort().map(name => {
           const file = path.join(base, name)

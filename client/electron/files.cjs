@@ -41,7 +41,9 @@ module.exports = function register(window) {
         check(!task, '请先继续或移除上次任务')
         const id = randomUUID()
         if (op !== 'save') {
-          check(Number.isSafeInteger(key) && key > 0)
+          const library = scope.includes('|space:')
+          if (library) check(key === null || uuid(key))
+          else check(Number.isSafeInteger(key) && key > 0)
           const folder = op === 'pickFolder'
           const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: [folder ? 'openDirectory' : 'openFile'] })
           if (canceled) return null
@@ -50,7 +52,7 @@ module.exports = function register(window) {
           const size = folder ? await pack(source, file) : (await fs.lstat(file)).size
           check(bytes(size), '桌面端单个文件不能超过 512 MiB')
           try {
-            task = { key: id, file, folder, name: path.basename(source), size, recipient: key, offset: 0, sha: await hash(file, size) }
+            task = { key: id, file, folder, name: path.basename(source), size, ...(library ? { parent: key } : { recipient: key }), offset: 0, sha: await hash(file, size) }
             await persist()
           } catch (err) {
             if (folder) await fs.rm(file, { force: true })

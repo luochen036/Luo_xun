@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { api, me, onEvent } from './api'
+import Library from './Library.vue'
 import { advance, type Operation, type Revision, type Sheet } from './collab/sheet'
 
 type Person = { id: number; username: string; pending?: boolean }
@@ -14,6 +15,13 @@ const owner = computed(() => space.value?.owner_id === me.value?.id)
 const sheet = shallowRef<Sheet>(), people = ref<Person[]>([]), author = ref('')
 const error = ref(''), offline = ref(false), busy = ref(false), saving = ref(false)
 const name = ref(''), title = ref(''), username = ref('')
+const resources = ref(false)
+const library = ref<InstanceType<typeof Library>>()
+function switchSpace(id:string) {
+  if (id !== spaceId.value && library.value?.canLeave() === false) return
+  spaceId.value=id
+  username.value=title.value=''
+}
 const row = ref(1), col = ref(1), input = ref<HTMLInputElement>()
 const cell = computed(() => `${row.value}:${col.value}`)
 const current = computed(() => sheet.value?.cells[cell.value] ?? '')
@@ -60,6 +68,7 @@ async function list(preferred?: string) {
   if (preferred || !space.value) spaceId.value = preferred || result.spaces[0]?.id || ''
 }
 function createSpace() {
+  if (library.value?.canLeave() === false) return
   void action(async () => {
     const created = await api<{ id: string }>('spaces', 'POST', { name: name.value })
     name.value = ''
@@ -67,6 +76,7 @@ function createSpace() {
   })
 }
 function membership(path: string, method = 'POST', select?: string) {
+  if (select && library.value?.canLeave() === false) return
   void action(async () => {
     await api(`spaces/${path}`, method, { username: username.value })
     username.value = ''
@@ -245,7 +255,7 @@ onUnmounted(() => {
 <template>
   <section class="collab">
     <div v-if="error" class="notice" role="alert">{{ error }} <button @click="error = ''">关闭</button></div>
-    <div v-if="!sheet" class="directory">
+    <div v-show="!sheet" class="directory">
       <aside>
         <small>LAB / WORKSPACES</small>
         <h2>协作空间</h2>
@@ -258,7 +268,7 @@ onUnmounted(() => {
           <button :disabled="busy" @click="membership(`${invite.id}/accept`, 'POST', invite.id)">接受邀请</button>
         </section>
         <nav aria-label="我的空间">
-          <button v-for="(s,i) in directory.spaces" :key="s.id" :aria-current="s.id === spaceId" :disabled="busy" @click="spaceId = s.id; username = title = ''">
+          <button v-for="(s,i) in directory.spaces" :key="s.id" :aria-current="s.id === spaceId" :disabled="busy" @click="switchSpace(s.id)">
             <small>{{ String(i + 1).padStart(2, '0') }}</small><span>{{ s.name }}</span><b>{{ s.sheets.length }}</b>
           </button>
         </nav>
@@ -266,7 +276,12 @@ onUnmounted(() => {
       <article v-if="space">
         <small>SPACE / {{ owner ? '所有者' : '编辑成员' }}</small>
         <h2>{{ space.name }}</h2>
-        <h3>在线表格</h3>
+        <div class="sections" aria-label="空间内容">
+          <button :aria-pressed="!resources" @click="resources=false">在线表格</button>
+          <button :aria-pressed="resources" @click="resources=true">共享资源</button>
+        </div>
+        <Library v-show="resources" ref="library" :key="space.id" :space="space.id" />
+        <template v-if="!resources">
         <form @submit.prevent="createSheet">
           <input v-model.trim="title" aria-label="表格标题" placeholder="例如：实验采样记录" maxlength="80" required>
           <button class="primary" :disabled="busy || !title">新建表格</button>
@@ -275,6 +290,7 @@ onUnmounted(() => {
         <button v-for="item in space.sheets" :key="item.id" class="file" :disabled="busy" @click="action(() => open(item.id))">
           <i aria-hidden="true"></i><span>{{ item.title }}</span><small>打开 ↗</small>
         </button>
+        </template>
         <h3>空间成员</h3>
         <form v-if="owner" @submit.prevent="membership(`${spaceId}/members`)">
           <input v-model.trim="username" aria-label="邀请用户名" placeholder="输入已注册用户名" maxlength="150" required>
@@ -292,7 +308,7 @@ onUnmounted(() => {
         <p>新建空间，邀请组员加入；也可以接受已有的空间邀请。</p>
       </article>
     </div>
-    <div v-else class="editor">
+    <div v-if="sheet" class="editor">
       <header>
         <button @click="back" :disabled="saving">← 空间</button>
         <h2>{{ sheet.title }}</h2>
@@ -336,6 +352,9 @@ onUnmounted(() => {
 <style scoped>
 .collab { height:100%; width:100%; min-width:0; display:flex; flex-direction:column; color:var(--ink); overflow:hidden; container-type:inline-size }
 .directory { min-height:0; flex:1; display:grid; grid-template-columns:clamp(240px,26%,340px) minmax(0,1fr) }
+.sections { display:flex; gap:6px; margin-bottom:18px; border-bottom:1px solid var(--line) }
+.sections button { border:none; border-radius:0; border-bottom:3px solid transparent; background:transparent }
+.sections [aria-pressed=true] { font-weight:bold; color:var(--accent); border-color:currentColor }
 aside,article { padding:clamp(18px,3cqw,40px); min-width:0; overflow:auto; overflow-wrap:anywhere }
 aside { background:#173f3406; border-right:1px solid var(--line); padding-inline:20px }
 h2,h3,p { margin:0; color:inherit }
