@@ -2,6 +2,7 @@ import { onBeforeUnmount, ref } from 'vue'
 import { me, raw, serverBase } from '../api'
 
 export interface Transfer {
+  folder: boolean
   id: string; file_id: string; name: string; size: number; created_at: string
   sender_id: number; sender_name: string; recipient_id: number; recipient_name: string
   sender_sha256: string; server_sha256: string; recipient_sha256: string; status: string
@@ -11,6 +12,7 @@ interface Upload {
   missing_indices: number[]; status: string; server_sha256: string
 }
 interface Task {
+  folder?: boolean
   key: string; name: string; sha: string; size: number; offset: number; disconnected?: string
   recipient?: number; upload?: string; file?: File
   transfer?: string; object?: string; saved?: boolean; digest?: string
@@ -18,6 +20,7 @@ interface Task {
 type Local = {
   restore(scope: string): Promise<Task | null>
   pick(scope: string, recipient: number): Promise<Task | null>
+  pickFolder(scope: string, recipient: number): Promise<Task | null>
   save(scope: string, item: Transfer): Promise<Task | null>
   resume(scope: string, key: string): Promise<Task>
   read(scope: string, key: string, offset: number, size: number): Promise<Uint8Array<ArrayBuffer>>
@@ -85,7 +88,7 @@ export function useTransfer(refresh: () => void) {
     phase.value = '核对服务器分块'
     const query = t.disconnected ? `?disconnected_at=${encodeURIComponent(t.disconnected)}` : ''
     const info = t.upload ? await json<Upload>(`files/uploads/${t.upload}${query}`)
-      : await json<Upload>('files/uploads', { name: t.name, size: t.size, mime: t.file?.type })
+      : await json<Upload>('files/uploads', { name: t.name, size: t.size, mime: t.folder ? 'application/vnd.luoxun.folder-v1' : t.file?.type })
     const n = info.chunk_size
     if (info.size !== t.size || !Number.isSafeInteger(n) || n < 1 || n > 2 * block) throw Error('分块参数不匹配')
     t.upload = info.upload_id
@@ -133,7 +136,7 @@ export function useTransfer(refresh: () => void) {
         t.offset = end
         await trace(t, 'ack', data.byteLength, index)
       }
-      phase.value = '正在校验 SHA-256'
+      phase.value = t.folder ? '正在还原目录并逐文件校验 SHA-256' : '正在校验 SHA-256'
       if (!local) {
         const blob = new Blob(chunks)
         if (await hash(blob) !== t.sha) {
@@ -189,8 +192,12 @@ export function useTransfer(refresh: () => void) {
       if (!session.signal.aborted) refresh()
     }
   }
-  function send(recipient: number, file?: File) {
+  function send(recipient: number, file?: File, folder = false) {
     return run(async () => {
+      if (local && folder) {
+        phase.value = '选择文件夹并生成传输快照'
+        return local.pickFolder(scope, recipient)
+      }
       phase.value = '选择文件并计算摘要'
       if (local) return local.pick(scope, recipient)
       const sha = await hash(file!)

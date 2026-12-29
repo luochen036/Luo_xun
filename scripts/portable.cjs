@@ -9,7 +9,7 @@ if (process.platform !== 'win32') throw Error('Run on Windows')
 const target = path.join(output, 'resources/app')
 fs.cpSync(path.dirname(electron), output, { recursive: true, filter: p => path.basename(p) !== 'default_app.asar' })
 fs.mkdirSync(path.join(target, 'electron'), { recursive: true })
-for (const name of ['main.cjs', 'files.cjs', 'preload.cjs']) {
+for (const name of ['main.cjs', 'files.cjs', 'folder.cjs', 'preload.cjs']) {
   fs.copyFileSync(path.join(client, 'electron',name), path.join(target,'electron',name))
 }
 fs.copyFileSync(path.join(client,'package.json'), path.join(target,'package.json'))

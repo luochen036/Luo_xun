@@ -214,6 +214,7 @@ def transfer_data(item):
     file = item.file
     return {
         'id': str(item.pk), 'file_id': str(file.pk), 'name': file.name, 'size': file.size,
+        'folder': file.mime == 'application/vnd.luoxun.folder-v1',
         'sender_id': file.owner_id, 'sender_name': file.owner.username,
         'recipient_id': item.recipient_id, 'recipient_name': item.recipient.username,
         'server_sha256': file.server_sha256, 'sender_sha256': file.sender_sha256,

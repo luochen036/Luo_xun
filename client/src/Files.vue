@@ -62,13 +62,14 @@ const clock = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit
       </div>
       <div class="instructions">
         <strong>发送文件</strong>
-        <p>{{ desktop ? '单文件 ≤ 512 MiB · 支持断点续传' : '单文件 ≤ 20 MiB · 保存后需重新选取复核' }}</p>
+        <p>{{ desktop ? '单文件或文件夹（含清单）≤ 512 MiB · 支持续传' : '单文件 ≤ 20 MiB · 保存后需重新选取复核' }}</p>
       </div>
       <select v-model="recipient" aria-label="接收人" :disabled="busy || !!task || !friends.length">
         <option :value="0" disabled>{{ friends.length ? '选择好友' : '请先添加好友' }}</option>
         <option v-for="user in friends" :key="user.id" :value="user.id">{{ user.username }}</option>
       </select>
       <button class="primary" :disabled="!recipient || busy || !!task" @click="desktop ? send(recipient) : source?.click()">选文件发送</button>
+      <button v-if="desktop" :disabled="!recipient || busy || !!task" @click="send(recipient, undefined, true)">选文件夹发送</button>
       <input ref="source" type="file" hidden @change="choose($event)">
       <input ref="saved" type="file" hidden @change="choose($event, true)">
     </div>
@@ -97,20 +98,20 @@ const clock = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit
       <div class="summary">
         <div class="sheet" aria-hidden="true">{{ row.name.includes('.') ? row.name.split('.').pop()?.slice(0, 4).toUpperCase() : 'FILE' }}</div>
         <div class="info">
-          <strong>{{ row.name }}</strong>
+          <strong>{{ row.folder ? '文件夹 · ' : '' }}{{ row.name }}</strong>
           <p>{{ inbox ? `来自 ${row.sender_name}` : `发给 ${row.recipient_name}` }} · {{ size(row.size) }} · {{ clock.format(new Date(row.created_at)) }}</p>
         </div>
         <span :class="row.status">{{ statuses[row.status] }}</span>
         <div v-if="inbox" class="actions">
-          <small v-if="!desktop && row.size > webLimit">请用桌面端接收</small>
+          <small v-if="!desktop && (row.folder || row.size > webLimit)">请用桌面端接收</small>
           <template v-else>
-            <button :disabled="busy || !!task" @click="receive(row)">{{ row.status === 'created' ? '下载' : '重新下载' }}</button>
+            <button :disabled="busy || !!task" @click="receive(row)">{{ row.folder ? '保存文件夹' : row.status === 'created' ? '下载' : '重新下载' }}</button>
             <button v-if="!desktop && row.status === 'downloading'" :disabled="busy || !!task" class="primary" @click="review(row)">选取已保存文件复核</button>
           </template>
         </div>
       </div>
       <details>
-        <summary>核对 SHA-256</summary>
+        <summary>{{ row.folder ? '核对文件夹传输包 SHA-256' : '核对 SHA-256' }}</summary>
         <p>传输 ID　{{ row.id }}</p>
         <p>发送端　{{ row.sender_sha256 }}</p>
         <p>服务器　{{ row.server_sha256 }}</p>
