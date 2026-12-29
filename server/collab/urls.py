@@ -1,9 +1,12 @@
 from django.urls import path
 
-from . import resources, views
+from . import documents, resources, views
 
 urlpatterns = [
     path('spaces', views.spaces),
+    path('spaces/<uuid:space_id>/documents', documents.create),
+    path('spaces/<uuid:space_id>/documents/<uuid:pk>', documents.updates),
+    path('spaces/<uuid:space_id>/documents/<uuid:pk>/readers', documents.readers),
     path('spaces/<uuid:space_id>/resources', resources.library),
     path('spaces/<uuid:space_id>/resources/<uuid:pk>', resources.change),
     path('spaces/<uuid:space_id>/resources/<uuid:pk>/content', resources.download),

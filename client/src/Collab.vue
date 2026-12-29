@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { api, me, onEvent } from './api'
 import Library from './Library.vue'
 import { advance, type Operation, type Revision, type Sheet } from './collab/sheet'
 
 type Person = { id: number; username: string; pending?: boolean }
-type Space = { id: string; name: string; owner_id: number; members: Person[]; sheets: Pick<Sheet, 'id' | 'title'>[] }
+const Studio = defineAsyncComponent(() => import('./docs/Studio.vue'))
+const types = {rich:'富文本文档', markdown:'Markdown', map:'思维导图'}
+type Doc = {id:string; title:string; kind:keyof typeof types}
+type Space = { id: string; name: string; owner_id: number; members: Person[]; sheets: Pick<Sheet, 'id' | 'title'>[]; documents:Doc[] }
 type Directory = { spaces: Space[]; invites: { id: string; name: string; owner: string }[] }
 type Participants = { sheet_id: string; version: number; users: Person[] }
 type Page = { items: Revision[]; revision: number; has_more: boolean }
@@ -15,7 +18,17 @@ const owner = computed(() => space.value?.owner_id === me.value?.id)
 const sheet = shallowRef<Sheet>(), people = ref<Person[]>([]), author = ref('')
 const error = ref(''), offline = ref(false), busy = ref(false), saving = ref(false)
 const name = ref(''), title = ref(''), username = ref('')
-const resources = ref(false)
+const section = ref<'sheet'|'docs'|'resources'>('sheet')
+const opened = ref<Doc>(), docTitle = ref(''), kind = ref<Doc['kind']>('rich')
+function createDoc() {
+  void action(async () => {
+    const id=spaceId.value
+    const doc=await api<Doc>(`spaces/${id}/documents`, 'POST', {title:docTitle.value,kind:kind.value})
+    docTitle.value=''
+    if (id===spaceId.value) opened.value=doc
+    await list()
+  })
+}
 const library = ref<InstanceType<typeof Library>>()
 function switchSpace(id:string) {
   if (id !== spaceId.value && library.value?.canLeave() === false) return
@@ -61,7 +74,8 @@ async function list(preferred?: string) {
   const result = await api<Directory>('spaces')
   if (id !== ticket || !alive) return
   directory.value = result
-  if (sheet.value && !space.value) {
+  if ((sheet.value || opened.value) && !space.value) {
+    opened.value=undefined
     leave()
     error.value = '你已不在此协作空间内。'
   }
@@ -255,7 +269,7 @@ onUnmounted(() => {
 <template>
   <section class="collab">
     <div v-if="error" class="notice" role="alert">{{ error }} <button @click="error = ''">关闭</button></div>
-    <div v-show="!sheet" class="directory">
+    <div v-show="!sheet && !opened" class="directory">
       <aside>
         <small>LAB / WORKSPACES</small>
         <h2>协作空间</h2>
@@ -269,7 +283,7 @@ onUnmounted(() => {
         </section>
         <nav aria-label="我的空间">
           <button v-for="(s,i) in directory.spaces" :key="s.id" :aria-current="s.id === spaceId" :disabled="busy" @click="switchSpace(s.id)">
-            <small>{{ String(i + 1).padStart(2, '0') }}</small><span>{{ s.name }}</span><b>{{ s.sheets.length }}</b>
+            <small>{{ String(i + 1).padStart(2, '0') }}</small><span>{{ s.name }}</span><b>{{ s.sheets.length + s.documents.length }}</b>
           </button>
         </nav>
       </aside>
@@ -277,11 +291,27 @@ onUnmounted(() => {
         <small>SPACE / {{ owner ? '所有者' : '编辑成员' }}</small>
         <h2>{{ space.name }}</h2>
         <div class="sections" aria-label="空间内容">
-          <button :aria-pressed="!resources" @click="resources=false">在线表格</button>
-          <button :aria-pressed="resources" @click="resources=true">共享资源</button>
+          <button :aria-pressed="section==='sheet'" @click="section='sheet'">在线表格</button>
+          <button :aria-pressed="section==='docs'" @click="section='docs'">文档与导图</button>
+          <button :aria-pressed="section==='resources'" @click="section='resources'">共享资源</button>
         </div>
-        <Library v-show="resources" ref="library" :key="space.id" :space="space.id" />
-        <template v-if="!resources">
+        <Library v-show="section==='resources'" ref="library" :key="space.id" :space="space.id" />
+        <template v-if="section==='docs'">
+          <div class="kinds">
+            <button v-for="(label,k) in types" :key="k" :aria-pressed="kind===k" @click="kind=k">
+              <b>{{ k==='rich'?'Aa':k==='markdown'?'M↓':'⑂' }}</b>{{ label }}
+            </button>
+          </div>
+          <form @submit.prevent="createDoc">
+            <input aria-label="文档标题" v-model.trim="docTitle" maxlength="80" :placeholder="`输入${types[kind]}标题`" required>
+            <button class="primary" :disabled="busy || !docTitle">新建{{ types[kind] }}</button>
+          </form>
+          <p v-if="!space.documents.length">新建后，空间成员可以同时编辑，变更自动保存。</p>
+          <button class="file" v-for="doc in space.documents" :key="doc.id" :disabled="busy" @click="opened=doc">
+            <small>{{ types[doc.kind] }}</small><span>{{ doc.title }}</span><small>打开 ↗</small>
+          </button>
+        </template>
+        <template v-if="section==='sheet'">
         <form @submit.prevent="createSheet">
           <input v-model.trim="title" aria-label="表格标题" placeholder="例如：实验采样记录" maxlength="80" required>
           <button class="primary" :disabled="busy || !title">新建表格</button>
@@ -308,6 +338,7 @@ onUnmounted(() => {
         <p>新建空间，邀请组员加入；也可以接受已有的空间邀请。</p>
       </article>
     </div>
+    <Studio v-if="opened && space" :key="opened.id" :space="space.id" :item="opened" @close="opened=undefined" />
     <div v-if="sheet" class="editor">
       <header>
         <button @click="back" :disabled="saving">← 空间</button>
@@ -352,7 +383,12 @@ onUnmounted(() => {
 <style scoped>
 .collab { height:100%; width:100%; min-width:0; display:flex; flex-direction:column; color:var(--ink); overflow:hidden; container-type:inline-size }
 .directory { min-height:0; flex:1; display:grid; grid-template-columns:clamp(240px,26%,340px) minmax(0,1fr) }
-.sections { display:flex; gap:6px; margin-bottom:18px; border-bottom:1px solid var(--line) }
+.sections { display:flex; gap:6px; margin-bottom:18px; border-bottom:1px solid var(--line); overflow:auto }
+.kinds { display:flex; gap:8px; margin:0 0 14px; flex-wrap:wrap }
+.kinds button { display:grid; text-align:left; gap:8px; flex:1; font-size:13px; padding:12px }
+.kinds b { font: bold 21px Georgia; color:var(--accent) }
+.kinds [aria-pressed=true] { border-color:var(--accent); background:#e6f1e9 }
+@container(max-width:540px){.sections button,.kinds button{padding:8px 5px;font-size:13px}}
 .sections button { border:none; border-radius:0; border-bottom:3px solid transparent; background:transparent }
 .sections [aria-pressed=true] { font-weight:bold; color:var(--accent); border-color:currentColor }
 aside,article { padding:clamp(18px,3cqw,40px); min-width:0; overflow:auto; overflow-wrap:anywhere }

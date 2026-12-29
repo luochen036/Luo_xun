@@ -68,3 +68,35 @@ class Presence(models.Model):
 
     class Meta:
         unique_together = ('sheet', 'user', 'connection_id')
+
+
+class Document(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    space = models.ForeignKey(Space, on_delete=models.CASCADE, related_name='documents')
+    title = models.CharField(max_length=80)
+    kind = models.CharField(max_length=12)
+    revision = models.PositiveBigIntegerField(default=0)
+    byte_count = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class DocumentUpdate(models.Model):
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='updates')
+    revision = models.PositiveBigIntegerField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    op_id = models.UUIDField()
+    payload = models.BinaryField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [('document', 'revision'), ('document', 'op_id')]
+
+
+class DocumentReader(models.Model):
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='readers')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    connection_id = models.UUIDField()
+    seen = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ('document', 'user', 'connection_id')

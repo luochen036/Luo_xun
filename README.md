@@ -31,7 +31,17 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 
 1. 各端分别创建账号（密码 8–128 字符）。在“消息 → ＋ 好友”中搜用户名，接收者在通讯录中同意。点击好友发起单聊；选两名以上好友新建群聊。聊天按服务端序号显示，未确认消息可用原编号重试，向上加载历史。
 2. 在“文件”选择好友，发送文件。网页上限 20 MiB，保存后重新选取该文件复核；桌面上限 512 MiB，分块大小 4 MiB。单个账号在同一终端和服务器一次保留一个任务。断线重连后核对分块；应用重启后使用原账号点击继续。文件校验通过才显示“已验证”。可定期执行 `server/manage.py expire_uploads` 清理失效分块。
-3. 在“协作”新建空间，输入用户名邀请，成员接受后打开同一表格。点击格子在编辑栏输入，回车或换格保存；可清空及增删行列。不同格保留，同格按服务端最终修订，已删除目标拒绝写入。离线草稿仅留在当前界面内存，离开或刷新前确认保存。每表最多 200 行 × 52 列，单格 1000 字符，编码后快照限 512 KiB。
+3. 在“协作”新建空间，输入用户名邀请，成员接受后协作。空间内包含在线表格、文档与导图、共享资源三个入口。表格点击格子在编辑栏输入，回车或换格保存；可清空及增删行列。不同格保留，同格按服务端最终修订，已删除目标拒绝写入。离线草稿仅留在当前界面内存，离开或刷新前确认保存。每表最多 200 行 × 52 列，单格 1000 字符，编码后快照限 512 KiB。
+
+### 协作文档与思维导图（选做 14）
+
+更新代码后执行 `migrate`、重新构建前端并重启单个 Uvicorn 进程。在「协作 → 选择空间 → 文档与导图」选择类型、填写标题并新建，即可进入编辑器。适合文字报告、Markdown 技术笔记和结构化思路整理；不提供 `.docx`/`.doc` 导入导出、PDF 排版或在线演示，也不是完整的 Microsoft Word 替代品。
+
+- **富文本文档**：所见即所得段落、标题 1–3、字体、字号（9–48 pt）、加粗、斜体、下划线、删除线、文字颜色、荧光高亮、对齐、项目符号/编号列表、引用、代码块和表格（增删行列、合并拆分、表头）。支持撤销/重做与清除格式。粘贴 HTML 会去掉脚本、图片、链接和外部属性，不能直接拖入图片。
+- **Markdown**：CodeMirror 源码编辑、工具栏（标题、强调、列表、引用、代码、链接、表格）、实时预览与编辑/分栏/预览切换、撤销/重做、`.md` 下载。预览禁用原始 HTML、外部图片和脚本，链接仅允许 http(s)。
+- **思维导图**：添加子主题/同级主题、选中后在编辑框修改文字、删除分支、拖动主题改变父分支、折叠/展开、5 组颜色与加粗、向右/向下布局、拖动画布平移、滚轮缩放、适应画布、撤销/重做。
+
+文档由 Yjs 共享更新合并，经 REST 逐版本保存，提交后 WebSocket 通知其他成员拉取。参与者心跳显示正在打开同一文档的成员（最多 40 秒超时清理）。支持多人合并编辑，但离线草稿只在当前打开页面内存中，刷新会丢失未提交内容；每份文档累计更新上限 16 MiB，单次更新 1 MiB。退出空间或被移除后，后续查询、提交、读取和下载均会重新校验成员资格。
 
 ### 协作空间共享资源（选做 13）
 
@@ -55,7 +65,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 Push-Location server
 ..\.venv\Scripts\python.exe manage.py test --keepdb
 Pop-Location
-node --test client/src/files/desktop.test.cjs client/src/files/folder.test.cjs client/src/collab/sheet.test.mjs
+node --test client/src/files/desktop.test.cjs client/src/files/folder.test.cjs client/src/collab/sheet.test.mjs client/src/docs/sync.test.mjs
 npm.cmd --prefix client run smoke
 ```
 
@@ -63,6 +73,7 @@ npm.cmd --prefix client run smoke
 
 ```powershell
 python -X utf8 scripts/browser_test.py
+python -X utf8 scripts/docs_test.py
 Push-Location client
 $env:ELECTRON_RUN_AS_NODE=$null
 .\node_modules\.bin\electron.cmd electron/integration.cjs
@@ -84,4 +95,4 @@ Pop-Location
 - 每次收工运行 `.\.venv\Scripts\python.exe -B scripts/check_collection.py` 核对采集结果。`.chat/`、`.snapshots/`、`.archiver_shadow/` 与 `_paste_events.jsonl` 不纳入 Git，但必须原样保留并放入每日工程压缩包。
 - DeepSeek Harness/DeepSeek 会话不被这两个插件直接采集，仍需保存可获取的原始会话作为人工补充；不要把这些补充文件冒充插件日志。
 
-框架负责视图、路由、数据库事务、鉴权组件、通信和构建；项目代码实现好友审批、消息顺序与去重、断点校验、表格有序修订和多端恢复。主要第三方项目：[Vue](https://vuejs.org/)、[Electron](https://www.electronjs.org/)、[Django](https://www.djangoproject.com/)、[DRF](https://www.django-rest-framework.org/)、[Channels](https://channels.readthedocs.io/)、[Simple JWT](https://django-rest-framework-simplejwt.readthedocs.io/)、[WhiteNoise](https://whitenoise.readthedocs.io/)、[Uvicorn](https://www.uvicorn.org/)、[cryptography](https://cryptography.io/)、[MySQL](https://www.mysql.com/)。依赖版本见 npm 锁文件和后端冻结清单，分发时遵守各依赖许可。
+框架负责视图、路由、数据库事务、鉴权组件、通信和构建；项目代码实现好友审批、消息顺序与去重、断点校验、表格有序修订、文档增量同步和多端恢复。主要第三方项目：[Vue](https://vuejs.org/)、[Electron](https://www.electronjs.org/)、[Django](https://www.djangoproject.com/)、[DRF](https://www.django-rest-framework.org/)、[Channels](https://channels.readthedocs.io/)、[Simple JWT](https://django-rest-framework-simplejwt.readthedocs.io/)、[WhiteNoise](https://whitenoise.readthedocs.io/)、[Uvicorn](https://www.uvicorn.org/)、[cryptography](https://cryptography.io/)、[MySQL](https://www.mysql.com/)。文档编辑使用 GitHub 开源组件 [Tiptap](https://github.com/ueberdosis/tiptap)、[Yjs](https://github.com/yjs/yjs)、[CodeMirror](https://github.com/codemirror/dev)、[y-codemirror.next](https://github.com/yjs/y-codemirror.next) 和 [markdown-it](https://github.com/markdown-it/markdown-it)（均为 MIT 许可，通过 npm 锁文件固定版本）；思维导图画布与同步组件为项目内 Vue/SVG 实现。依赖版本见 npm 锁文件和后端冻结清单，分发时遵守各依赖许可。

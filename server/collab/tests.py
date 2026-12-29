@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import base64
 from datetime import timedelta
 from threading import Barrier
 from unittest.mock import patch
@@ -63,6 +64,43 @@ class Sheets(Setup, APITestCase):
         self.assertEqual(self.client.delete(path, top, format='json').status_code, 204)
         self.client.force_authenticate(self.c)
         self.assertEqual(directory('未授权').status_code, 404)
+
+    def test_document_kinds_permissions_updates_and_readers(self):
+        url = self.space + '/documents'
+        for kind in ('rich', 'markdown', 'map'):
+            self.assertEqual(self.client.post(url, {'title':'课程笔记', 'kind':kind}, format='json').status_code, 201)
+        self.assertEqual(self.client.post(url, {'title':'错误', 'kind':'html'}, format='json').status_code, 400)
+        self.assertEqual(len(self.client.get(self.spaces).json()['spaces'][0]['documents']), 3)
+        doc = self.client.post(url, {'title':'协同文档', 'kind':'rich'}, format='json').json()
+        endpoint = url + '/' + doc['id']
+        update = base64.b64encode(b'valid-yjs-update').decode()
+        op = {'op_id':str(uuid4()), 'data':update}
+        with patch('collab.documents.notify') as push:
+            first = self.client.post(endpoint, op, format='json')
+            self.assertEqual(first.data, {'revision':1})
+            push.assert_called_once_with([self.a.pk], 'document.changed', {'id':doc['id'], 'revision':1})
+        self.assertEqual(self.client.post(endpoint, op, format='json').status_code, 200)
+        self.assertEqual(self.client.post(endpoint, {**op, 'data':base64.b64encode(b'other-bytes').decode()}, format='json').status_code, 409)
+        for data in ('***', 'YQ==', base64.b64encode(b'x'*(1024**2+1)).decode()):
+            self.assertEqual(self.client.post(endpoint, {'op_id':str(uuid4()), 'data':data}, format='json').status_code, 400)
+        self.assertEqual(self.client.get(endpoint + '?after=0').json()['items'][0]['revision'], 1)
+        self.assertEqual(self.client.get(endpoint + '?after=1').json()['items'], [])
+        self.assertEqual(self.client.get(endpoint + '?after=9').status_code, 400)
+        self.invite(self.b)
+        self.assertEqual(self.client.get(endpoint + '?after=0').json()['revision'], 1)
+        self.assertEqual(self.client.post(endpoint, {**op, 'op_id':str(uuid4())}, format='json').status_code, 201)
+        readers = self.client.post(endpoint + '/readers', {'connection_id':str(uuid4())}, format='json').data
+        self.assertCountEqual(readers['names'], ['bob'])
+        self.client.force_authenticate(self.c)
+        self.assertEqual(self.client.post(url, {'title':'no', 'kind':'map'}, format='json').status_code, 404)
+        self.assertEqual(self.client.get(endpoint).status_code, 404)
+        self.assertEqual(self.client.post(endpoint, {'op_id':str(uuid4()), 'data':update}, format='json').status_code, 404)
+        self.assertEqual(self.client.post(endpoint + '/readers', {'connection_id':str(uuid4())}, format='json').status_code, 404)
+        self.client.force_authenticate(self.a)
+        self.client.delete(self.space + '/members/' + str(self.b.pk))
+        self.client.force_authenticate(self.b)
+        self.assertEqual(self.client.get(endpoint).status_code, 404)
+        self.assertEqual(self.client.post(endpoint + '/readers', {'connection_id':str(uuid4())}, format='json').status_code, 404)
 
     def test_invitation_is_not_membership_and_removal_revokes(self):
         self.invite(self.b, False)

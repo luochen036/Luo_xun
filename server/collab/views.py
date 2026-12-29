@@ -12,7 +12,7 @@ from rest_framework.exceptions import APIException, NotFound, ValidationError
 from rest_framework.response import Response
 
 from config.events import notify
-from .models import Presence, Sheet, Space, SpaceMember
+from .models import DocumentReader, Presence, Sheet, Space, SpaceMember
 
 log = logging.getLogger(__name__)
 
@@ -66,12 +66,15 @@ def spaces(request):
     for space in joined.prefetch_related(
         Prefetch('members', queryset=SpaceMember.objects.select_related('user').order_by('pk')),
         Prefetch('sheets', queryset=Sheet.objects.only('space_id', 'title').order_by('created_at')),
+        'documents',
     ):
         result.append({
             'id': str(space.id), 'name': space.name, 'owner_id': space.owner_id,
             'members': [{'id': m.user_id, 'username': m.user.username, 'pending': not m.joined_at}
                         for m in space.members.all() if m.joined_at or space.owner_id == request.user.id],
             'sheets': [{'id': str(s.id), 'title': s.title} for s in space.sheets.all()],
+            'documents': [{'id': str(d.id), 'title': d.title, 'kind': d.kind}
+                          for d in sorted(space.documents.all(), key=lambda d: d.created_at, reverse=True)],
         })
     return Response({'spaces': result, 'invites': invites})
 
@@ -120,6 +123,7 @@ def remove(request, space_id, user_id):
     sheets = list(space.sheets.select_for_update().only('presence_version').order_by('id'))
     if not space.members.filter(user_id=user_id).delete()[0]:
         raise NotFound('成员不存在')
+    DocumentReader.objects.filter(document__space=space, user_id=user_id).delete()
     for sheet in sheets:
         if sheet.connections.filter(user_id=user_id).delete()[0]:
             participants(sheet, True)
