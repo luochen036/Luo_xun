@@ -40,6 +40,30 @@ class Setup:
 
 
 class Sheets(Setup, APITestCase):
+    def test_library_tree_and_membership(self):
+        url = self.space + '/resources'
+        def directory(name, parent=None):
+            return self.client.post(url, {'kind': 'directory', 'name': name, 'parent': parent}, format='json')
+        with patch('collab.resources.notify') as push:
+            top = directory('实验').json()
+            push.assert_called_once_with([self.a.pk], 'resources.changed', {'space_id': self.space.split('/')[-1]})
+        self.assertEqual(directory('实验').status_code, 409)
+        self.assertEqual(directory('../bad').status_code, 400)
+        child = directory('子目录', top['id']).json()
+        path = url + '/' + top['id']
+        self.assertEqual(self.client.post(path, {**top, 'parent': child['id']}, format='json').status_code, 409)
+        self.assertEqual(self.client.delete(path, top, format='json').status_code, 409)
+        self.invite(self.b, False)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.post(self.space + '/accept')
+        self.assertEqual(len(self.client.get(url).json()), 2)
+        moved = url + '/' + child['id']
+        self.assertEqual(self.client.post(moved, {**child, 'name':'归档', 'parent':None}, format='json').status_code, 204)
+        self.assertEqual(self.client.delete(moved, child, format='json').status_code, 409)
+        self.assertEqual(self.client.delete(path, top, format='json').status_code, 204)
+        self.client.force_authenticate(self.c)
+        self.assertEqual(directory('未授权').status_code, 404)
+
     def test_invitation_is_not_membership_and_removal_revokes(self):
         self.invite(self.b, False)
         listed = self.client.get(self.spaces).data

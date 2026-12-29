@@ -287,7 +287,10 @@ async def async_blocks(iterator):
 def content(request, file_id):
     item = get_object_or_404(Transfer.objects.select_for_update().select_related('file'),
                              file_id=file_id, recipient=request.user, file__state='ready')
-    file = item.file
+    return stream_file(request, item.file, item.file.name, item)
+
+
+def stream_file(request, file, name, item=None):
     etag = f'"{file.server_sha256}"'
     header = request.headers.get('Range') if request.headers.get('If-Range', etag) == etag else None
     bounds = byte_range(header, file.size) if header is not None else (0, file.size - 1)
@@ -298,21 +301,22 @@ def content(request, file_id):
     path = file.directory / 'content'
     if not path.is_file() or path.stat().st_size != file.size:
         return conflict('服务端文件缺失或长度异常')
-    if item.status in ('created', 'failed'):
+    if item and item.status in ('created', 'failed'):
         item.status = 'downloading'
         item.recipient_sha256 = ''
         item.verified_at = None
         item.save()
         broadcast(item)
-    TransferEvent.objects.create(transfer=item, actor=request.user, event_type='download_requested',
-                                 offset_start=start, offset_end=end if length else None, bytes=length)
+    if item:
+        TransferEvent.objects.create(transfer=item, actor=request.user, event_type='download_requested',
+                                     offset_start=start, offset_end=end if length else None, bytes=length)
     stream = blocks(path, start, length)
     response = StreamingHttpResponse(async_blocks(stream) if hasattr(request, 'scope') else stream,
                                      content_type='application/octet-stream', status=206 if header else 200)
     response['Accept-Ranges'] = 'bytes'
     response['Content-Length'] = length
     response['ETag'] = etag
-    response['Content-Disposition'] = content_disposition_header(True, file.name)
+    response['Content-Disposition'] = content_disposition_header(True, name)
     response['Cache-Control'] = 'private, no-store, no-transform'
     if header:
         response['Content-Range'] = f'bytes {start}-{end}/{file.size}'

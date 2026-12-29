@@ -154,6 +154,33 @@ class FileTests(TransactionTestCase):
         self.assertEqual(self.receiver.get(self.url, HTTP_RANGE='bytes=0-').status_code, 416)
         self.assertEqual(b''.join(self.receiver.get(self.url).streaming_content), b'')
 
+    def test_space_download_checks_membership_on_every_range(self):
+        space = API + 'spaces/' + self.sender.post(API + 'spaces', {'name':'实验组'}).json()['id']
+        url = space + '/resources'
+        self.sender.post(space + '/members', {'username':'b'})
+        self.receiver.post(space + '/accept')
+        file = self.start(3)
+        self.sender.put(self.upload + '/chunks/0', b'abc', content_type=BINARY)
+        data = {'file_id':file['file_id']}
+        self.assertEqual(self.sender.post(url, data).status_code, 404)
+        self.sender.post(self.upload + '/complete', {'sha256':sha256(b'abc').hexdigest()})
+        self.assertEqual(self.receiver.post(url, data).status_code, 404)
+        entry = self.sender.post(url, data, format='json').json()
+        self.assertEqual(self.sender.post(url, data, format='json').json(), entry)
+        other = self.start(0)
+        self.sender.post(self.upload + '/complete', {'sha256':sha256().hexdigest()})
+        copy = self.sender.post(url, {'file_id':other['file_id']}, format='json').json()
+        self.assertEqual(copy['name'], '实验 (2).bin')
+        path = url + '/' + entry['id']
+        download = path + '/content'
+        self.assertEqual(self.other.get(download).status_code, 404)
+        self.assertEqual(b''.join(self.receiver.get(download, HTTP_RANGE='bytes=1-').streaming_content), b'bc')
+        self.assertEqual(self.receiver.get(API + 'files/' + file['file_id'] + '/content').status_code, 404)
+        self.sender.delete(space + '/members/' + str(self.b.pk))
+        self.assertEqual(self.receiver.get(download, HTTP_RANGE='bytes=0-').status_code, 404)
+        self.assertEqual(self.sender.delete(path, entry, format='json').status_code, 204)
+        self.assertEqual(self.sender.get(download).status_code, 404)
+
     def test_parallel_chunk_and_complete(self):
         self.start(3)
         barrier = Barrier(2, timeout=10)

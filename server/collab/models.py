@@ -20,6 +20,16 @@ class SpaceMember(models.Model):
         unique_together = ('space', 'user')
 
 
+class Resource(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    space = models.ForeignKey(Space, on_delete=models.CASCADE, related_name='resources')
+    parent = models.ForeignKey('self', null=True, on_delete=models.PROTECT, related_name='children')
+    name = models.CharField(max_length=255)
+    file = models.OneToOneField('files.FileObject', null=True, on_delete=models.PROTECT)
+    creator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 def blank_sheet():
     return {'rows': list(range(1, 17)), 'columns': list(range(1, 9)), 'cells': {}}
 
