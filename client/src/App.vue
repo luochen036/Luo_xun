@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { desktop, login, logout, me, online, restore, serverBase } from './api'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { api, desktop, login, logout, me, online, onEvent, restore, serverBase, type PresenceStatus } from './api'
 import Chat from './Chat.vue'
 import Files from './Files.vue'
 import Collab from './Collab.vue'
@@ -12,6 +12,42 @@ const tabs = [
 ]
 const tab = ref(0), busy = ref(true), register = ref(false), issue = ref('')
 const name = ref(''), password = ref(''), origin = ref(serverBase)
+const presenceDialog = ref<HTMLDialogElement>(), presenceMode = ref<PresenceStatus>('online')
+const customText = ref(''), presenceBusy = ref(false), presenceIssue = ref('')
+const labels: Record<PresenceStatus, string> = { online: '在线', offline: '离线', custom: '自定义' }
+const selfState = computed(() => {
+  if (!online.value) return 'disconnected'
+  if (me.value?.status === 'offline') return 'offline'
+  return me.value?.status === 'custom' ? 'custom' : 'online'
+})
+const selfStatus = computed(() => me.value?.status === 'custom' ? (me.value.text || '自定义') : labels[me.value?.status || 'online'])
+function openPresence() {
+  presenceMode.value = me.value?.status || 'online'
+  customText.value = me.value?.text || ''
+  presenceIssue.value = ''
+  nextTick(() => presenceDialog.value?.showModal())
+}
+async function savePresence() {
+  if (presenceBusy.value) return
+  const text = presenceMode.value === 'custom' ? customText.value.trim() : ''
+  if (presenceMode.value === 'custom' && !text) {
+    presenceIssue.value = '请输入自定义状态'
+    return
+  }
+  presenceBusy.value = true
+  presenceIssue.value = ''
+  try {
+    const result = await api<{status:PresenceStatus;text:string}>('presence/status', 'POST', {status: presenceMode.value, text})
+    if (me.value) me.value = {...me.value, status: result.status, text: result.text}
+    presenceDialog.value?.close()
+  } catch (e:any) { presenceIssue.value = e.message }
+  finally { presenceBusy.value = false }
+}
+onEvent((type, data) => {
+  if (type === 'presence.changed' && me.value && data.user_id === me.value.id) {
+    me.value = {...me.value, status: data.status, text: data.text}
+  }
+})
 onMounted(async()=>{
   try { await restore() } catch(e:any){ if(e.status!==401) issue.value='无法恢复会话，请检查服务地址后登录' }
   finally {busy.value=false}
@@ -56,13 +92,28 @@ async function submit(){
       <button v-for="([title,d],i) in tabs" :key="title" :aria-current="tab===i?'page':undefined" @click="tab=i">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path :d="d"/></svg>{{title}}
       </button>
-      <div class="identity" :title="me.username"><i :class="{live:online}"></i>{{me.username}}</div>
+      <button class="identity" :title="`${me.username} · ${selfStatus}，点击设置状态`" :aria-label="`我的状态：${selfStatus}`" @click="openPresence">
+        <i :class="[selfState, {live: selfState==='online'}]"></i><span><b>{{ me.username }}</b><small>{{ selfStatus }}</small></span>
+      </button>
       <button :disabled="busy" @click="submit">退出</button>
     </nav>
     <div class="panels">
       <p v-if="!online || issue" class="reconnecting" role="status">{{issue||'实时连接中断，正在重连…'}} <button v-if="issue" @click="issue=''">关闭</button></p>
       <Chat v-show="tab===0"/><Files v-show="tab===1"/><Collab v-show="tab===2"/>
     </div>
+    <dialog ref="presenceDialog" class="status-dialog" aria-labelledby="status-title">
+      <form @submit.prevent="savePresence">
+        <h3 id="status-title">我的状态</h3>
+        <p>好友会实时看到你的状态。断开连接后自动显示离线。</p>
+        <label v-for="mode in (['online','offline','custom'] as PresenceStatus[])" :key="mode">
+          <input type="radio" name="presence" :value="mode" v-model="presenceMode">
+          <b>{{ labels[mode] }}</b><span>{{ mode==='online' ? '可以及时回复' : mode==='offline' ? '暂时不被打扰' : '告诉好友你正在做什么' }}</span>
+        </label>
+        <input v-if="presenceMode==='custom'" v-model.trim="customText" maxlength="30" required aria-label="自定义状态内容" placeholder="例如：实验中，稍后回复">
+        <p v-if="presenceIssue" role="alert">{{ presenceIssue }}</p>
+        <footer><button type="button" :disabled="presenceBusy" @click="presenceDialog?.close()">取消</button><button class="primary" :disabled="presenceBusy">{{ presenceBusy ? '保存中…' : '保存状态' }}</button></footer>
+      </form>
+    </dialog>
   </div>
 </template>
 
@@ -80,7 +131,8 @@ button { cursor:pointer } button:hover:not(:disabled) { border-color:var(--accen
 .signin { margin:auto;width:min(370px,85%);padding:34px 0 }.signin h1{font-size:32px;margin:10px 0 32px}.signin label{display:block;margin:17px 0;font-size:14px}.signin input{display:block;width:100%;margin-top:7px;padding:13px;font-size:16px}.signin p{color:#a94125}
 .enter,.switch {width:100%;padding:13px;border:0}.enter{margin-top:12px;background:var(--accent);color:white}.enter span{float:right}.switch{background:none;color:var(--accent);margin-top:8px}
 .workspace{display:flex;height:100dvh}.rail{display:flex;flex-direction:column;align-items:center;gap:10px;width:84px;padding:22px 8px 12px}.rail strong{margin-bottom:30px}.rail button{display:grid;justify-items:center;gap:4px;background:none;border:0;width:100%;font-size:13px;color:#d2e2dc;padding:12px 6px}.rail button:hover{background:#ffffff15}.rail button[aria-current]{background:#d6f778;color:#113d32}
-.identity{margin-top:auto;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;max-width:100%;font-size:13px}.identity i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;background:#ffac75}.identity i.live{background:#d6f778}
+.rail .identity{display:flex;align-items:center;gap:7px;margin-top:auto;padding:10px 2px;width:100%;border:0;background:none;color:#f4f7e7;text-align:left;font-size:12px;overflow:hidden}.rail .identity:hover{background:#ffffff12}.rail .identity>i{display:block;flex:none;width:8px;height:8px;border-radius:50%;background:#ffac75}.rail .identity>i.live{background:#d6f778}.rail .identity>i.custom{background:#8ac9ff}.rail .identity>i.offline{background:#ffac75}.identity span{display:flex;flex-direction:column;min-width:0;line-height:1.25}.identity b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.identity small{font-size:10px;color:#bdd5cb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.status-dialog{width:min(390px,91vw);border:1px solid var(--line);border-radius:16px;padding:24px;background:var(--paper);color:var(--ink);box-shadow:0 18px 50px #0b2c2a35}.status-dialog::backdrop{background:#102f2966}.status-dialog h3{margin:0 0 6px;font-size:20px}.status-dialog p{font-size:13px;color:var(--muted);margin:0 0 16px}.status-dialog form>label{display:flex;align-items:center;gap:9px;padding:11px 10px;border:1px solid var(--line);border-radius:8px;margin:8px 0;cursor:pointer}.status-dialog form>label:has(input:checked){border-color:var(--accent);background:#edf6ee}.status-dialog form>label span{margin-left:auto;color:var(--muted);font-size:12px}.status-dialog input[type=text],.status-dialog input:not([type]){width:100%;margin:8px 0 4px}.status-dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.status-dialog .primary{background:var(--accent);border-color:transparent;color:white}
 .panels{position:relative;min-width:0;min-height:0;flex:1}.reconnecting{position:absolute;z-index:20;top:0;left:50%;transform:translateX(-50%);background:#ffe3b6;color:#633209;padding:6px 14px;margin:0;border-radius:0 0 10px 10px;width:max-content;max-width:94%}
-@media(max-width:720px){.gate{display:flex;flex-direction:column}.cover{padding:18px 8%}.cover svg,.cover div,.rail strong{display:none}.workspace{flex-direction:column-reverse}.rail{width:auto;flex-direction:row;padding:4px 8px calc(4px + env(safe-area-inset-bottom));gap:3px}.rail button{padding:6px 0;gap:0}.identity{margin:auto;flex:0 0 17%;text-align:center}.rail svg{width:20px;height:20px}}
+@media(max-width:720px){.gate{display:flex;flex-direction:column}.cover{padding:18px 8%}.cover svg,.cover div,.rail strong{display:none}.workspace{flex-direction:column-reverse}.rail{width:auto;flex-direction:row;padding:4px 8px calc(4px + env(safe-area-inset-bottom));gap:3px}.rail button{padding:6px 0;gap:0}.rail .identity{margin:auto;flex:0 0 20%;text-align:left;padding:6px 2px}.identity small{display:none}.rail svg{width:20px;height:20px}.status-dialog form>label span{display:none}}
 </style>

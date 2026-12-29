@@ -9,6 +9,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from config.events import notify
+from accounts.presence import effective
 from .models import Conversation, FriendRequest, Friendship, Message
 
 
@@ -68,7 +69,7 @@ def contacts(user):
 
 @api_view(['GET'])
 def friends(request):
-    return Response(list(contacts(request.user).order_by('username').values('id', 'username')))
+    return Response([{**person(user), **effective(user.pk)} for user in contacts(request.user).order_by('username')])
 
 
 @api_view(['GET', 'POST'])

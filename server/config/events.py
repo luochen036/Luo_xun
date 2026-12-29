@@ -12,6 +12,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from accounts.models import Login
+from accounts import presence as live_presence
 
 
 def notify(users, kind, data):
@@ -62,6 +63,7 @@ class Realtime(AsyncJsonWebsocketConsumer):
             for group in self.groups:
                 await self.channel_layer.group_add(group, self.channel_name)
             await self.send_json({'type':'hello'})
+            await database_sync_to_async(live_presence.enter)(self.uid, self.channel_name)
         elif content.get('type') == 'ping' and await self.valid():
             await self.send_json({'type':'pong'})
         else:
@@ -77,3 +79,5 @@ class Realtime(AsyncJsonWebsocketConsumer):
 
     async def disconnect(self, code):
         self.timer.cancel()
+        if self.groups:
+            await database_sync_to_async(live_presence.leave)(self.uid, self.channel_name)

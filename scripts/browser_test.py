@@ -25,10 +25,10 @@ def run(browser):
     a,b,c = pages
     for name, page in zip(names[1:], [b,c]):
         click(a, '＋ 好友')
-        a.locator('dialog input').fill(name)
+        a.locator('.chat dialog input').fill(name)
         click(a, '搜索')
         click(a, '发送申请')
-        a.locator('dialog button[aria-label=关闭]').click()
+        a.locator('.chat dialog button[aria-label=关闭]').click()
         page.locator('.chat nav button').last.click()
         click(page, '同意')
         page.locator('.entry').first.wait_for()

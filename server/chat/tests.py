@@ -47,7 +47,7 @@ class ChatTests(TestCase):
         self.post('friends/requests', 400, to_user_id=self.b.pk)
         chat = self.post('conversations', type='direct', member_ids=[self.b.pk])
         self.client.force_authenticate(self.b)
-        self.assertEqual(self.client.get(API + 'friends').data, [{'id': self.a.pk, 'username': 'a'}])
+        self.assertEqual(self.client.get(API + 'friends').data, [{'id': self.a.pk, 'username': 'a', 'status': 'offline', 'text': ''}])
         other = self.post('conversations', 200, type='direct', member_ids=[self.a.pk])
         self.assertEqual(chat['id'], other['id'])
         self.assertEqual(other['name'], 'a')

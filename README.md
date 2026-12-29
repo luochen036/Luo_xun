@@ -43,6 +43,14 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 
 文档由 Yjs 共享更新合并，经 REST 逐版本保存，提交后 WebSocket 通知其他成员拉取。参与者心跳显示正在打开同一文档的成员（最多 40 秒超时清理）。支持多人合并编辑，但离线草稿只在当前打开页面内存中，刷新会丢失未提交内容；每份文档累计更新上限 16 MiB，单次更新 1 MiB。退出空间或被移除后，后续查询、提交、读取和下载均会重新校验成员资格。
 
+### 好友在线状态（第 1 项进阶）
+
+更新服务端后先执行 `.\.venv\Scripts\python.exe server/manage.py migrate`、重新构建前端并重启单个 Uvicorn 进程。点击左下角当前账号（手机端底部导航）打开「我的状态」，可选择**在线、离线、自定义**。自定义状态为 1–30 个字符；好友收到状态变更后无须刷新，通讯录和单聊标题同步更新。
+
+- 用户的可选状态偏好保存在 `UserPresence`，实际展示结合当前 WebSocket 连接：仍有连接时显示所选在线/离线/自定义，最后一个连接断开后显示离线；重新登录或重连自动恢复保存的自定义状态。
+- 同一账号多连接只计一次在线；`presence.changed` 只发送给本人和已确认好友，不推送给陌生人。重新连接后若状态事件丢失，`GET /api/v1/friends` 会返回最新实际状态。
+- 连接登记沿用当前单进程内存通道层，只支持一个 Uvicorn worker；若以后改为多 worker，需将在线连接登记迁移到共享存储。手动选择「离线」只隐藏在线状态和自定义内容，不会关闭实时连接，仍能接收消息。
+
 ### 协作空间共享资源（选做 13）
 
 更新服务端后先执行 `.\.venv\Scripts\python.exe server/manage.py migrate`，重新构建前端并重启服务。进入「协作 → 选择空间 → 共享资源」。所有已加入的成员均可上传、下载、重命名、移动和删除，邀请未接受者没有访问权。变更通过 WebSocket 通知，重连及前台定期同步会重新读取清单。
@@ -74,6 +82,7 @@ npm.cmd --prefix client run smoke
 ```powershell
 python -X utf8 scripts/browser_test.py
 python -X utf8 scripts/docs_test.py
+python -X utf8 scripts/presence_test.py
 Push-Location client
 $env:ELECTRON_RUN_AS_NODE=$null
 .\node_modules\.bin\electron.cmd electron/integration.cjs

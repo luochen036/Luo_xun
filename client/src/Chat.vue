@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import { api, me, onEvent } from './api'
+import { api, me, onEvent, type PresenceStatus } from './api'
 
-type Person = { id: number; username: string }
+type Person = { id: number; username: string; status?: PresenceStatus; text?: string }
 type Invite = { id: number; from_user: Person; to_user: Person }
 type Chat = { id: number; name: string; type: 'direct' | 'group'; owner_id: number | null; members: Person[]; latest_seq: number }
 type Envelope = { conversation_id: number; client_msg_id: string; content: string }
@@ -11,6 +11,7 @@ type Pending = Envelope & { error: string }
 type Page = { items: Message[]; has_more: boolean }
 const friends = ref<Person[]>([]), requests = ref<Invite[]>([]), chats = ref<Chat[]>([])
 const selected = ref(0), chat = computed(() => chats.value.find(c => c.id === selected.value))
+const peer = computed(() => chat.value?.type === 'direct' ? chat.value.members.find(u => u.id !== me.value?.id) : undefined)
 const inbox = computed(() => requests.value.filter(r => r.to_user.id === me.value?.id))
 const contacts = ref(false), filter = ref(''), warning = ref(''), loading = ref(true)
 const stream = ref<HTMLElement>(), editor = ref<HTMLTextAreaElement>()
@@ -27,6 +28,19 @@ const time = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit'
 const describe = (e: unknown) => e instanceof Error ? e.message : '请求失败，请重试'
 const path = (id: number) => `conversations/${id}/messages`
 const last = (id: number) => logs[id]?.at(-1)?.seq ?? 0
+function presenceText(person?: Person) {
+  if (!person || person.status === 'offline') return '离线'
+  if (person.status === 'custom') return person.text || '自定义'
+  return '在线'
+}
+function applyPresence(data: {user_id:number;status:PresenceStatus;text:string}) {
+  const person = friends.value.find(f => f.id === data.user_id)
+  if (person) { person.status = data.status; person.text = data.text }
+  for (const room of chats.value) {
+    const member = room.members.find(u => u.id === data.user_id)
+    if (member) { member.status = data.status; member.text = data.text }
+  }
+}
 const metrics = ['event,unix_ms,observer_id,conversation_id,client_msg_id,seq']
 function record(event: string, m: Envelope, seq = '') {
   metrics.push([event, Date.now(), me.value?.id, m.conversation_id, m.client_msg_id, seq].join(','))
@@ -59,6 +73,7 @@ async function refresh() {
 onMounted(refresh)
 onEvent((type, data) => {
   if (type === 'message.created') receive(data)
+  if (type === 'presence.changed') applyPresence(data)
   if (['sync', 'friends.changed', 'conversation.changed'].includes(type)) refresh()
 })
 
@@ -215,7 +230,7 @@ function start(friend?: Person) {
             <template v-else><strong>{{ r.to_user.username }}</strong><small>待回应</small><button class="plain" :disabled="busy" @click="reply(r.id, 'cancel')">撤回</button></template>
           </div>
           <h4>好友 · {{ friends.length }}</h4>
-          <button v-for="f in friends" :key="f.id" class="entry" :disabled="busy" @click="start(f)"><i>{{ Array.from(f.username)[0] }}</i><strong>{{ f.username }}</strong><small>发消息 →</small></button>
+          <button v-for="f in friends" :key="f.id" class="entry" :disabled="busy" @click="start(f)"><i>{{ Array.from(f.username)[0] }}</i><strong>{{ f.username }}</strong><small class="friend-presence"><b class="presence-dot" :class="f.status || 'offline'"></b>{{ presenceText(f) }} →</small></button>
           <p v-if="!friends.length">添加好友后，即可发起单聊或群聊。</p>
         </template>
         <template v-else>
@@ -233,7 +248,7 @@ function start(friend?: Person) {
     </aside>
     <article v-if="chat">
       <header><button class="back plain" @click="selected = 0">← 返回</button><strong>{{ chat.name }}</strong>
-        <button v-if="chat.type === 'group'" class="plain" @click="show('群成员')">群成员 · {{ chat.members.length }}</button><small v-else>单聊</small>
+        <button v-if="chat.type === 'group'" class="plain" @click="show('群成员')">群成员 · {{ chat.members.length }}</button><small v-else class="direct-state"><b class="presence-dot" :class="peer?.status || 'offline'"></b>{{ presenceText(peer) }}</small>
       </header>
       <div ref="stream" class="stream" role="log" aria-label="消息历史">
         <button v-if="messages[0]?.seq > 1" class="plain more" :disabled="older" @click="history">{{ older ? '加载中…' : '↑ 更早的消息' }}</button>
@@ -311,6 +326,7 @@ input:not([type=checkbox]), textarea { width: 100%; min-width: 0; background: #f
 input[type=search] { margin-bottom: 12px; }
 button.entry { width: 100%; padding: 12px 10px; gap: 12px; }
 .entry small { display: block; font-weight: normal; }
+.friend-presence{display:inline-flex!important;align-items:center;gap:5px;white-space:nowrap;flex:none}.direct-state{display:inline-flex;align-items:center!important;gap:5px;white-space:nowrap}.presence-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#9baaa2}.presence-dot.online{background:#33946b}.presence-dot.custom{background:#3e80bd}.presence-dot.offline{background:#c5a886}
 button.current { background: #e2ede5; }
 i { display: grid; place-items: center; font: 600 17px Georgia, serif; background: #e4ebe6; color: var(--accent); width: 38px; height: 38px; border-radius: 50%; }
 i.group { border-radius: 9px; color: #8c582b; background: #f2e5cd; }

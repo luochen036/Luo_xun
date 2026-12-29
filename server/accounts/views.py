@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import AccessToken
 
 from .models import Login
+from .presence import effective, preference, set_status
 
 
 def web(request):
@@ -25,7 +26,8 @@ def web(request):
 
 
 def profile(user):
-    return {'id': user.pk, 'username': user.username}
+    mode, text = preference(user.pk)
+    return {'id': user.pk, 'username': user.username, 'status': mode, 'text': text}
 
 
 def issue(session):
@@ -94,3 +96,18 @@ def logout(request):
 @api_view(['GET'])
 def me(request):
     return Response(profile(request.user))
+
+
+@api_view(['POST'])
+def set_presence(request):
+    mode = request.data.get('status')
+    if mode not in ('online', 'offline', 'custom'):
+        raise ValidationError('状态只能是在线、离线或自定义')
+    text = request.data.get('text', '')
+    if not isinstance(text, str):
+        raise ValidationError('自定义状态必须是文本')
+    text = text.strip()
+    if mode == 'custom' and (not 1 <= len(text) <= 30 or any(ord(c) < 32 or ord(c) == 127 for c in text)):
+        raise ValidationError('自定义状态为 1–30 个字符，不能包含控制字符')
+    mode, text = set_status(request.user.pk, mode, text if mode == 'custom' else '')
+    return Response({'status': mode, 'text': text, 'effective': effective(request.user.pk)})

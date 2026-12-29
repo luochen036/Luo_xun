@@ -8,6 +8,7 @@ urlpatterns = [path('api/v1/', include([
     path('auth/token/refresh', views.refresh),
     path('auth/logout', views.logout),
     path('users/me', views.me),
+    path('presence/status', views.set_presence),
     path('realtime/ticket', ticket),
     path('', include('chat.urls')),
     path('', include('files.urls')),

@@ -3,7 +3,8 @@ import { onUnmounted, ref } from 'vue'
 declare global {
   interface Window { lxSession?: (origin:string, value?:string|null) => Promise<string|undefined> }
 }
-type Profile = {id:number,username:string}
+export type PresenceStatus = 'online' | 'offline' | 'custom'
+type Profile = {id:number,username:string,status?:PresenceStatus,text?:string}
 type Session = {user:Profile,access:string,refresh?:string}
 type Handler = (type:string,data:any) => void
 export const desktop = !!window.lxSession
