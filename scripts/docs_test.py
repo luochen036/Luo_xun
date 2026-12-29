@@ -1,6 +1,9 @@
 """Optional multi-user document UI check against an isolated local service."""
+import os
 import secrets
 from playwright.sync_api import sync_playwright, expect
+
+ORIGIN = os.environ.get('LX_TEST_ORIGIN', 'http://127.0.0.1:8000')
 
 
 def click(page, text):
@@ -34,7 +37,7 @@ def run(browser):
         page = browser.new_page(viewport={'width':1280,'height':900})
         page.set_default_timeout(9000)
         page.on('pageerror', lambda err: errors.append(str(err)))
-        page.goto('http://127.0.0.1:8000')
+        page.goto(ORIGIN)
         click(page, '没有账号？创建一个')
         page.locator('.signin input').first.fill(name)
         page.locator('input[type=password]').fill(secrets.token_urlsafe(16))
@@ -136,6 +139,12 @@ def run(browser):
     expect(b.locator('.mind-map')).to_contain_text('需求分析')
     expect(b.locator('.mind-node')).to_have_count(2)
     print('mind map editing + style/layout + persisted reload OK')
+    a.locator('.kinds button').filter(has_text='富文本文档').click()
+    expect(a.get_by_label('文档标题')).to_have_value('未命名富文本文档')
+    a.get_by_role('button', name='新建富文本文档', exact=True).click()
+    expect(a.locator('.studio h2')).to_have_text('未命名富文本文档')
+    back(a)
+    print('creation after returning from mind map uses a usable default title OK')
     for page in pages:
         click(page, '退出')
         page.locator('.signin').wait_for()

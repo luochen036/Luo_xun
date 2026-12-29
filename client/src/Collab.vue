@@ -19,12 +19,20 @@ const sheet = shallowRef<Sheet>(), people = ref<Person[]>([]), author = ref('')
 const error = ref(''), offline = ref(false), busy = ref(false), saving = ref(false)
 const name = ref(''), title = ref(''), username = ref('')
 const section = ref<'sheet'|'docs'|'resources'>('sheet')
-const opened = ref<Doc>(), docTitle = ref(''), kind = ref<Doc['kind']>('rich')
+const opened = ref<Doc>(), kind = ref<Doc['kind']>('rich')
+const defaultTitle = () => `未命名${types[kind.value]}`
+const docTitle = ref(defaultTitle())
+function selectKind(next: Doc['kind']) {
+  const automatic = !docTitle.value || Object.values(types).some(label => docTitle.value === `未命名${label}`)
+  kind.value = next
+  if (automatic) docTitle.value = defaultTitle()
+}
 function createDoc() {
   void action(async () => {
     const id=spaceId.value
-    const doc=await api<Doc>(`spaces/${id}/documents`, 'POST', {title:docTitle.value,kind:kind.value})
-    docTitle.value=''
+    const title=docTitle.value.trim() || defaultTitle()
+    const doc=await api<Doc>(`spaces/${id}/documents`, 'POST', {title,kind:kind.value})
+    docTitle.value=defaultTitle()
     if (id===spaceId.value) opened.value=doc
     await list()
   })
@@ -298,13 +306,13 @@ onUnmounted(() => {
         <Library v-show="section==='resources'" ref="library" :key="space.id" :space="space.id" />
         <template v-if="section==='docs'">
           <div class="kinds">
-            <button v-for="(label,k) in types" :key="k" :aria-pressed="kind===k" @click="kind=k">
+            <button v-for="(label,k) in types" :key="k" :aria-pressed="kind===k" @click="selectKind(k)">
               <b>{{ k==='rich'?'Aa':k==='markdown'?'M↓':'⑂' }}</b>{{ label }}
             </button>
           </div>
           <form @submit.prevent="createDoc">
-            <input aria-label="文档标题" v-model.trim="docTitle" maxlength="80" :placeholder="`输入${types[kind]}标题`" required>
-            <button class="primary" :disabled="busy || !docTitle">新建{{ types[kind] }}</button>
+            <input aria-label="文档标题" v-model.trim="docTitle" maxlength="80" :placeholder="`输入${types[kind]}标题`">
+            <button class="primary" :disabled="busy">新建{{ types[kind] }}</button>
           </form>
           <p v-if="!space.documents.length">新建后，空间成员可以同时编辑，变更自动保存。</p>
           <button class="file" v-for="doc in space.documents" :key="doc.id" :disabled="busy" @click="opened=doc">
