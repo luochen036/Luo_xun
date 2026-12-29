@@ -57,4 +57,14 @@ Pop-Location
 - [四项性能测量与复算](docs/性能测试.md) · [验收步骤与实测范围](docs/验收指南.md)
 - [原始技术设计和落地差异](docs/项目技术文档.md) · [开发记录与采集说明](docs/开发记录.md)
 
+## 过程采集（VS Code）
+
+项目的 [工作区设置](.vscode/settings.json) 已启用 **Session Control** 自动保存和 **RECAP**（Copilot Interaction Archiver）本地采集。VS Code 中安装的两个扩展见 [推荐扩展](.vscode/extensions.json)；具体版本、自检过程与覆盖限制见 [采集插件自检记录](docs/采集自检记录.md)。
+
+- 用 VS Code 打开项目根目录，确认状态栏有 `Session Control Auto-Save On` 和 `Archiver: Local Only`。
+- Session Control 已配置监听 `codex` 与 `copilot`，会话保存到 `.chat/`。本次实测验证的是在项目根目录运行的 Codex CLI；以后使用 Copilot Chat 需先登录，并在 `.snapshots/` 重新验证聊天采集。
+- RECAP 将文件保存差异写入 `.archiver_shadow/`，将粘贴事件写入 `.snapshots/_paste_events.jsonl`；已固定为本地模式并关闭上传。
+- 每次收工运行 `.\.venv\Scripts\python.exe -B scripts/check_collection.py` 核对采集结果。`.chat/`、`.snapshots/`、`.archiver_shadow/` 与 `_paste_events.jsonl` 不纳入 Git，但必须原样保留并放入每日工程压缩包。
+- DeepSeek Harness/DeepSeek 会话不被这两个插件直接采集，仍需保存可获取的原始会话作为人工补充；不要把这些补充文件冒充插件日志。
+
 框架负责视图、路由、数据库事务、鉴权组件、通信和构建；项目代码实现好友审批、消息顺序与去重、断点校验、表格有序修订和多端恢复。主要第三方项目：[Vue](https://vuejs.org/)、[Electron](https://www.electronjs.org/)、[Django](https://www.djangoproject.com/)、[DRF](https://www.django-rest-framework.org/)、[Channels](https://channels.readthedocs.io/)、[Simple JWT](https://django-rest-framework-simplejwt.readthedocs.io/)、[WhiteNoise](https://whitenoise.readthedocs.io/)、[Uvicorn](https://www.uvicorn.org/)、[cryptography](https://cryptography.io/)、[MySQL](https://www.mysql.com/)。依赖版本见 npm 锁文件和后端冻结清单，分发时遵守各依赖许可。

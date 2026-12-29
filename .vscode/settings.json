@@ -1,0 +1,13 @@
+{
+  "session-control.autoSaveOnChatResponse": true,
+  "session-control.autoSave.providers": ["codex", "copilot"],
+  "session-control.storagePath": ".chat",
+  "session-control.includeInGitignore": true,
+  "copilotArchiver.enabled": true,
+  "copilotArchiver.localMode": true,
+  "copilotArchiver.outputPath": ".snapshots",
+  "copilotArchiver.s3.enabled": false,
+  "git.ignoredRepositories": [
+    ".archiver_shadow"
+  ]
+}
