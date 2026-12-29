@@ -33,6 +33,14 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 2. 在“文件”选择好友，发送文件。网页上限 20 MiB，保存后重新选取该文件复核；桌面上限 512 MiB，分块大小 4 MiB。单个账号在同一终端和服务器一次保留一个任务。断线重连后核对分块；应用重启后使用原账号点击继续。文件校验通过才显示“已验证”。可定期执行 `server/manage.py expire_uploads` 清理失效分块。
 3. 在“协作”新建空间，输入用户名邀请，成员接受后打开同一表格。点击格子在编辑栏输入，回车或换格保存；可清空及增删行列。不同格保留，同格按服务端最终修订，已删除目标拒绝写入。离线草稿仅留在当前界面内存，离开或刷新前确认保存。每表最多 200 行 × 52 列，单格 1000 字符，编码后快照限 512 KiB。
 
+### 桌面端文件夹传输（选做 8、11）
+
+服务端和收发双方桌面端都要更新。进入「文件」→ 选择好友 →「选文件夹发送」。接收者点击「保存文件夹」，在保存对话框输入**不存在的新目录名**。无需手动压缩或解压；网页只提示改用桌面端。不要发送包含私钥、密码或无关隐私的目录，隐藏文件也会发送。
+
+客户端先在本机生成快照，记录相对路径、空目录、文件大小与逐文件 SHA-256。传输按快照字节计进度，断点继续发送同一份快照；源目录后续更改需重新发送。接收端验证整包摘要，在临时目录还原并逐文件回读校验，再发布目录和提交回执。界面显示整包摘要。发送端需预留一份快照空间，接收端需预留传输包和还原目录两份空间。
+
+含清单共 ≤512 MiB，清单 ≤4 MiB，最多 10,000 个条目、64 层、相对路径 ≤1,024 个 UTF-16 代码单元；受本机文件系统限制。不支持链接、特殊文件、Windows 非法名称及大小写冲突路径，不保留权限和时间戳。
+
 ## 验证与记录
 
 ```powershell
@@ -40,7 +48,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 Push-Location server
 ..\.venv\Scripts\python.exe manage.py test --keepdb
 Pop-Location
-node --test client/src/files/desktop.test.cjs client/src/collab/sheet.test.mjs
+node --test client/src/files/desktop.test.cjs client/src/files/folder.test.cjs client/src/collab/sheet.test.mjs
 npm.cmd --prefix client run smoke
 ```
 
@@ -51,6 +59,7 @@ python -X utf8 scripts/browser_test.py
 Push-Location client
 $env:ELECTRON_RUN_AS_NODE=$null
 .\node_modules\.bin\electron.cmd electron/integration.cjs
+.\node_modules\.bin\electron.cmd electron/integration.cjs --folder
 Pop-Location
 ```
 
