@@ -8,7 +8,7 @@ from django.db import transaction
 from django.db.models import Prefetch
 from django.utils import timezone
 from rest_framework.decorators import api_view
-from rest_framework.exceptions import APIException, NotFound, ValidationError
+from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from config.events import notify
@@ -65,14 +65,14 @@ def spaces(request):
     result = []
     for space in joined.prefetch_related(
         Prefetch('members', queryset=SpaceMember.objects.select_related('user').order_by('pk')),
-        Prefetch('sheets', queryset=Sheet.objects.only('space_id', 'title').order_by('created_at')),
+        Prefetch('sheets', queryset=Sheet.objects.only('space_id', 'title', 'created_by').order_by('created_at')),
         Prefetch('documents', queryset=Document.objects.select_related('created_by')),
     ):
         result.append({
             'id': str(space.id), 'name': space.name, 'owner_id': space.owner_id,
             'members': [{'id': m.user_id, 'username': m.user.username, 'pending': not m.joined_at}
                         for m in space.members.all() if m.joined_at or space.owner_id == request.user.id],
-            'sheets': [{'id': str(s.id), 'title': s.title} for s in space.sheets.all()],
+            'sheets': [{'id': str(s.id), 'title': s.title, 'created_by': s.created_by_id} for s in space.sheets.all()],
             'documents': [{'id': str(d.id), 'title': d.title, 'kind': d.kind,
                            'created_by': d.created_by_id or space.owner_id,
                            'creator': d.created_by.username if d.created_by else space.owner.username}
@@ -152,9 +152,17 @@ def authorized(request, sheet_id, lock=False):
     return sheet
 
 
-@api_view(['GET'])
+@api_view(['GET', 'DELETE'])
+@transaction.atomic
 def snapshot(request, sheet_id):
-    sheet = authorized(request, sheet_id)
+    sheet = authorized(request, sheet_id, lock=request.method == 'DELETE')
+    if request.method == 'DELETE':
+        if sheet.created_by_id != request.user.pk:
+            raise PermissionDenied('仅创建者可删除该表格')
+        space = sheet.space
+        sheet.delete()
+        changed(space)
+        return Response(status=204)
     return Response({'id': str(sheet.id), 'title': sheet.title, 'revision': sheet.revision, **sheet.state})
 
 

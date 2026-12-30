@@ -79,6 +79,7 @@ def updates(request, space_id, pk):
 
 
 @api_view(['GET'])
+@transaction.atomic
 def versions(request, space_id, pk):
     space = access(request, space_id)
     doc = get_object_or_404(space.documents, pk=pk)

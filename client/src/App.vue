@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { api, config, desktop, loadConfig, login, logout, me, online, onEvent, restore, serverBase, type PresenceStatus } from './api'
+import { api, config, connectionLost, desktop, loadConfig, login, logout, me, online, onEvent, restore, serverBase, type PresenceStatus } from './api'
 import Chat from './Chat.vue'
 import Files from './Files.vue'
 import Collab from './Collab.vue'
@@ -13,7 +13,14 @@ const tabs = [
 const tab = ref(0), busy = ref(true), register = ref(false), issue = ref('')
 const name = ref(''), password = ref(''), origin = ref(serverBase)
 const noticeClosed = ref(false)
-watch(() => config.value.announcement, () => { noticeClosed.value = false })
+const ackKey = () => `lx-announcement-ack:${serverBase}:${me.value?.id ?? 'anon'}`
+function readAck() { try { return localStorage.getItem(ackKey()) || '' } catch { return '' } }
+function syncNotice() { noticeClosed.value = !config.value.announcement || readAck() === config.value.announcement }
+watch([() => config.value.announcement, () => me.value?.id], syncNotice, { immediate: true })
+function knowNotice() {
+  try { localStorage.setItem(ackKey(), config.value.announcement) } catch { /* storage unavailable */ }
+  noticeClosed.value = true
+}
 watch(() => config.value.registration_enabled, enabled => { if (!enabled) register.value = false })
 function openAdmin() { window.location.hash = '#/admin' }
 const presenceDialog = ref<HTMLDialogElement>(), presenceMode = ref<PresenceStatus>('online')
@@ -107,9 +114,9 @@ async function submit(){
       <button :disabled="busy" @click="submit">退出</button>
     </nav>
     <div class="panels">
-      <p v-if="!online || issue" class="reconnecting" role="status">{{issue||'实时连接中断，正在重连…'}} <button v-if="issue" @click="issue=''">关闭</button></p>
+      <p v-if="connectionLost || issue" class="reconnecting" role="status">{{issue||'实时连接中断，正在重连…'}} <button v-if="issue" @click="issue=''">关闭</button></p>
       <Chat v-show="tab===0"/><Files v-show="tab===1"/><Collab v-show="tab===2"/>
-      <p v-if="config.announcement && !noticeClosed" class="announcement" role="status">公告 · {{ config.announcement }} <button @click="noticeClosed=true">知道了</button></p>
+      <p v-if="config.announcement && !noticeClosed" class="announcement" role="status">公告 · {{ config.announcement }} <button @click="knowNotice">知道了</button></p>
     </div>
     <dialog ref="presenceDialog" class="status-dialog" aria-labelledby="status-title">
       <form @submit.prevent="savePresence">

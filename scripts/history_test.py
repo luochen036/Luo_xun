@@ -5,6 +5,8 @@ Run:  $env:LX_TEST_ORIGIN='http://127.0.0.1:8031'; python -X utf8 scripts/histor
 """
 import os
 import secrets
+from xml.etree import ElementTree
+from zipfile import ZipFile
 from playwright.sync_api import sync_playwright, expect
 
 ORIGIN = os.environ.get('LX_TEST_ORIGIN', 'http://127.0.0.1:8000')
@@ -61,6 +63,8 @@ def run(browser):
     expect(a.locator('.editor header [role=status]')).to_contain_text('R2')
     b.locator('.file').filter(has_text='采样表').first.click()
     expect(b.locator('.grid')).to_contain_text('第二版')
+    expect(a.locator('.editor header .danger')).to_be_visible()
+    expect(b.locator('.editor header .danger')).to_have_count(0)
     a.get_by_role('button', name='历史版本', exact=True).click()
     expect(a.locator('dialog.history')).to_be_visible()
     expect(a.locator('dialog.history .vrow')).to_have_count(2)
@@ -122,20 +126,26 @@ def run(browser):
     expect(b.locator('.file').filter(has_text='版本笔记')).to_have_count(0)
     print('document versions + preview + restore + .md export + creator-only delete OK')
 
-    # ---- Rich text export (.html) ----
+    # ---- Rich text export (.docx) ----
     a.locator('.kinds button').filter(has_text='富文本文档').click()
     a.get_by_label('文档标题').fill('导出报告')
     a.get_by_role('button', name='新建富文本文档', exact=True).click()
     expect(a.locator('.rich .tiptap')).to_be_visible()
     a.locator('.rich .tiptap').fill('导出验证正文')
+    a.locator('.rich .tiptap').press('Control+a')
+    a.get_by_role('button', name='加粗', exact=True).click()
+    a.locator('.rich .tiptap').press('End')
+    a.get_by_role('button', name='插入表格', exact=True).click()
     doc_save(a)
     with a.expect_download() as pending:
-        a.locator('.studio > header').get_by_role('button', name='导出 .html', exact=True).click()
-    assert pending.value.suggested_filename.endswith('.html')
-    html = pending.value.path().read_text(encoding='utf-8')
-    assert '导出验证正文' in html and '<!doctype html>' in html
+        a.locator('.studio > header').get_by_role('button', name='导出 Word (.docx)', exact=True).click()
+    assert pending.value.suggested_filename.endswith('.docx')
+    with ZipFile(pending.value.path()) as package:
+        xml = ElementTree.fromstring(package.read('word/document.xml'))
+        assert '导出验证正文' in ''.join(xml.itertext())
+        assert xml.find('.//{*}b') is not None and xml.find('.//{*}tbl') is not None
     a.locator('.studio > header button').first.click()
-    print('rich text .html export OK')
+    print('rich text .docx export OK')
 
     # ---- Mind map export (.svg) ----
     a.locator('.kinds button').filter(has_text='思维导图').click()

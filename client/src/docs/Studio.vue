@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import * as Y from 'yjs'
-import { api, me, onEvent, online } from '../api'
+import { api, connectionLost, me, onEvent } from '../api'
 import { exportDoc, mapSVG, markdownText, renderMarkdown, richDocument, richHTML } from './export'
 
 const editors = {
@@ -137,8 +137,12 @@ function warn(e:BeforeUnloadEvent) { if (dirty.value) e.preventDefault() }
 function shortcut(e:KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='s') { e.preventDefault(); void save() }
 }
-function exportNow() {
-  exportDoc(props.item.kind, props.item.title, doc.value)
+const exportError = ref(''), exporting = ref(false)
+async function exportNow() {
+  exporting.value=true; exportError.value=''
+  try { await exportDoc(props.item.kind, props.item.title, doc.value) }
+  catch(e:any) { exportError.value=`导出失败：${e.message}` }
+  finally { exporting.value=false }
 }
 async function removeDoc() {
   if (!confirm(`删除「${props.item.title}」？所有成员将无法访问，历史版本一并删除，无法撤销。`)) return
@@ -237,13 +241,14 @@ onUnmounted(()=>{
       <button @click="close" :disabled="saving">← 空间</button>
       <h2 :title="item.title">{{ item.title }}</h2>
       <small class="readers" :title="names.join('、')">参与者 {{ names.length }} · {{ names.join('、') }}</small>
-      <small role="status">{{ !ready?'载入中':saving?'保存中':dirty?'未保存':!online?'离线':`已保存 · R${revision}` }}</small>
+      <small role="status">{{ !ready?'载入中':saving?'保存中':dirty?'未保存':connectionLost?'离线':`已保存 · R${revision}` }}</small>
       <button class="save" :disabled="!ready || saving" @click="save">保存</button>
-      <button :disabled="!ready" @click="exportNow" title="导出当前内容">导出 {{ item.kind==='rich'?'.html':item.kind==='markdown'?'.md':'.svg' }}</button>
+      <button :disabled="!ready || exporting" @click="exportNow" title="导出当前内容">导出 {{ item.kind==='rich'?'Word (.docx)':item.kind==='markdown'?'.md':'.svg' }}</button>
       <button :disabled="!ready" @click="openHistory">历史版本</button>
       <button v-if="isCreator" class="del" title="仅创建者可删除" @click="removeDoc">删除</button>
     </header>
-    <div v-if="syncError || saveError || !online" role="alert">{{ saveError || syncError || '已离线，更改暂留当前页面，重连后同步' }} <button @click="sync">重试</button></div>
+    <div v-if="syncError || saveError || connectionLost" role="alert">{{ saveError || syncError || '实时连接已中断，更改暂留当前页面，重连后同步' }} <button @click="sync">重试</button></div>
+    <div v-if="exportError" role="alert">{{ exportError }}</div>
     <component v-if="ready" :is="editors[item.kind]" :key="docKey" :doc="doc" />
     <dialog ref="historyDialog" class="versions" aria-labelledby="versions-title">
       <header><h3 id="versions-title">历史版本 · {{ item.title }}</h3><button aria-label="关闭" @click="historyDialog?.close()">关闭 ×</button></header>
@@ -277,7 +282,8 @@ onUnmounted(()=>{
 header{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--paper)}
 h2,.readers{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}h2{flex:1;font-size:18px;margin:0}.readers{max-width:34%}small{color:var(--muted)}button{font-size:13px}.save{background:var(--accent);color:white}.del{color:#9b4126}
 .studio>header button{border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:white}
-.studio>header .save{border-color:transparent}
+.studio>header{flex-wrap:wrap;gap:8px}.studio>header h2{min-width:5em}.studio>header button{flex:none;white-space:nowrap}
+.studio>header .save{border-color:transparent;background:var(--accent)}
 div[role=alert]{background:#fff1cf;padding:6px 14px;color:#754811;overflow-wrap:anywhere}
 dialog.versions,dialog.preview{width:min(760px,94vw);max-height:86dvh;border:1px solid var(--line);border-radius:14px;padding:18px 20px;color:var(--ink);background:var(--paper)}
 dialog::backdrop{background:#102f2955}

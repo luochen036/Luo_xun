@@ -56,9 +56,15 @@ export function safeName(title: string): string {
   return (title || '洛讯文档').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 80)
 }
 
-export function exportDoc(kind: 'rich' | 'markdown' | 'map', title: string, doc: Y.Doc) {
+export async function exportDoc(kind: 'rich' | 'markdown' | 'map', title: string, doc: Y.Doc) {
   const name = safeName(title)
-  if (kind === 'rich') saveBlob(new Blob([richDocument(title, richHTML(doc))], { type: 'text/html;charset=utf-8' }), name + '.html')
+  if (kind === 'rich') {
+    const editor = new Editor({ extensions: richExtensions(doc), editable: false })
+    const content = editor.getJSON()
+    editor.destroy()
+    const { wordFile } = await import('./word')
+    saveBlob(await wordFile(title, content), name + '.docx')
+  }
   else if (kind === 'markdown') saveBlob(new Blob([markdownText(doc)], { type: 'text/markdown;charset=utf-8' }), name + '.md')
   else saveBlob(new Blob([mapSVG(doc)], { type: 'image/svg+xml;charset=utf-8' }), name + '.svg')
 }

@@ -13,10 +13,13 @@ export const desktop = !!window.lxSession
 export let serverBase = desktop ? localStorage.getItem('lx-origin') || 'http://127.0.0.1:8000' : location.origin
 export const me = ref<Profile|null>(null)
 export const online = ref(false)
+// True only after an established connection drops or repeated attempts fail.
+// The brief initial ticket + WebSocket handshake must not show a disconnect banner.
+export const connectionLost = ref(false)
 const handlers = new Set<Handler>()
 let access = '', refresh = '', epoch = 0
 let refreshing:Promise<void>|undefined
-let socket:WebSocket|undefined, retry=0, attempt=0, pulse=0
+let socket:WebSocket|undefined, retry=0, attempt=0, pulse=0, everConnected=false, pingSent=0
 
 export function onEvent(fn:Handler) {
   handlers.add(fn)
@@ -85,44 +88,71 @@ export async function restore() {
   await renew(); connect()
 }
 function clear() {
-  epoch++; clearTimeout(retry); clearInterval(pulse); socket?.close(); socket=undefined
-  access=refresh=''; online.value=false; me.value=null
+  epoch++; teardown()
+  access=refresh=''; online.value=false; connectionLost.value=false; everConnected=false; attempt=0; me.value=null
   void window.lxSession?.(serverBase,null)
 }
 export async function logout(){ await api('auth/logout','POST'); clear() }
+
+function teardown() {
+  clearTimeout(retry); clearInterval(pulse); retry=0; pulse=0; pingSent=0
+  const old=socket; socket=undefined
+  if(old){ old.onopen=null; old.onmessage=null; old.onclose=null; old.onerror=null; try{old.close()}catch{} }
+}
 
 async function connect() {
   const current=epoch
   if(!me.value)return
   clearTimeout(retry)
+  if(socket && socket.readyState<=WebSocket.OPEN) return
   const later=()=>{
     if(current!==epoch)return
-    online.value=false; clearInterval(pulse)
-    retry=window.setTimeout(connect,Math.min(12000,600*2**attempt++)+Math.random()*400)
+    online.value=false; clearInterval(pulse); pulse=0; pingSent=0
+    attempt++
+    // Never flash the banner during the first handshake; show it after a real drop
+    // or when the first reconnect attempt also fails.
+    if(everConnected || attempt>1) connectionLost.value=true
+    clearTimeout(retry)
+    retry=window.setTimeout(connect,Math.min(12000,600*2**Math.min(attempt,5))+Math.random()*400)
   }
   try {
     const {ticket}=await api<{ticket:string}>('realtime/ticket','POST')
     if (current!==epoch)return
     const ws=new WebSocket(serverBase.replace(/^http/,'ws')+'/ws/realtime')
     socket=ws
-    let last=Date.now()
-    ws.onopen=()=>ws.send(JSON.stringify({ticket}))
-    ws.onclose=later
+    ws.onopen=()=>{ if(socket===ws) ws.send(JSON.stringify({ticket})) }
+    ws.onclose=()=>{
+      if(socket!==ws || current!==epoch)return
+      socket=undefined; later()
+    }
+    ws.onerror=()=>{ if(socket===ws){ try{ws.close()}catch{} } }
     ws.onmessage=e=>{
       if (epoch!==current || socket!==ws)return
-      last=Date.now()
+      pingSent=0
       const {type,data}=JSON.parse(e.data)
-      if(type==='hello'){ attempt=0;online.value=true;emit('sync') }
+      if(type==='hello'){ attempt=0; everConnected=true; connectionLost.value=false; online.value=true; emit('sync') }
       else if(type==='config.changed'){ config.value=data; emit(type,data) }
       else if(type!=='pong')emit(type,data)
     }
+    clearInterval(pulse)
     pulse=window.setInterval(()=>{
-      if(Date.now()-last>30000){online.value=false;ws.close()}
-      else if(ws.readyState===WebSocket.OPEN)ws.send('{"type":"ping"}')
+      if(epoch!==current || socket!==ws)return
+      // A late timer tick is not a dead link; require a missing reply to an actual ping.
+      if(pingSent && Date.now()-pingSent>15000){ online.value=false; ws.close(); return }
+      if(ws.readyState===WebSocket.OPEN){ pingSent=Date.now(); ws.send('{"type":"ping"}') }
     },12000)
-  }catch{later()}
+  }catch{ if(current===epoch) later() }
+}
+function wake() {
+  if(!me.value || online.value)return
+  clearTimeout(retry); retry=0
+  if(socket?.readyState===WebSocket.OPEN) pingSent=Date.now()
+  connectionLost.value=false
+  void connect()
 }
 window.addEventListener('offline',()=>{online.value=false;socket?.close()})
-document.addEventListener('visibilitychange',()=>{if(!document.hidden && me.value)emit('sync')})
+window.addEventListener('online',wake)
+window.addEventListener('focus',wake)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden && me.value){wake();emit('sync')}})
 window.setInterval(()=>{if(me.value && !document.hidden)emit('sync')},15000)
 window.setInterval(()=>{if(!me.value && !document.hidden)void loadConfig()},8000)

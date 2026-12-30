@@ -41,6 +41,13 @@ class Setup:
 
 
 class Sheets(Setup, APITestCase):
+    def test_sheet_creator_delete(self):
+        self.invite(self.b)
+        self.assertEqual(self.client.delete(self.sheet).status_code, 403)
+        self.client.force_authenticate(self.a)
+        self.assertEqual(self.client.delete(self.sheet).status_code, 204)
+        self.assertEqual(self.client.get(self.sheet).status_code, 404)
+
     def test_library_tree_and_membership(self):
         url = self.space + '/resources'
         def directory(name, parent=None):
@@ -271,6 +278,11 @@ class Sheets(Setup, APITestCase):
 
 @skipUnlessDBFeature('has_select_for_update')
 class ConcurrentEdits(Setup, APITransactionTestCase):
+    def test_document_versions_in_autocommit(self):
+        url = self.space + '/documents'
+        doc = self.client.post(url, {'title': '历史', 'kind': 'rich'}, format='json').json()
+        self.assertEqual(self.client.get(f"{url}/{doc['id']}/versions").status_code, 200)
+
     def test_three_overlapping_writes(self):
         self.invite(self.b)
         self.invite(self.c)

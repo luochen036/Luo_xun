@@ -8,7 +8,8 @@ type Person = { id: number; username: string; pending?: boolean }
 const Studio = defineAsyncComponent(() => import('./docs/Studio.vue'))
 const types = {rich:'富文本文档', markdown:'Markdown', map:'思维导图'}
 type Doc = {id:string; title:string; kind:keyof typeof types; created_by?:number; creator?:string}
-type Space = { id: string; name: string; owner_id: number; members: Person[]; sheets: Pick<Sheet, 'id' | 'title'>[]; documents:Doc[] }
+type SheetEntry = Pick<Sheet, 'id' | 'title'> & {created_by:number}
+type Space = { id: string; name: string; owner_id: number; members: Person[]; sheets: SheetEntry[]; documents:Doc[] }
 type Directory = { spaces: Space[]; invites: { id: string; name: string; owner: string }[] }
 type Participants = { sheet_id: string; version: number; users: Person[] }
 type Page = { items: Revision[]; revision: number; has_more: boolean; next_cursor: number }
@@ -16,6 +17,15 @@ const directory = ref<Directory>({ spaces: [], invites: [] })
 const spaceId = ref(''), space = computed(() => directory.value.spaces.find(s => s.id === spaceId.value))
 const owner = computed(() => space.value?.owner_id === me.value?.id)
 const sheet = shallowRef<Sheet>(), people = ref<Person[]>([]), author = ref('')
+const selectedSheet = computed(() => space.value?.sheets.find(s => s.id === sheet.value?.id))
+function removeSheet(item: SheetEntry) {
+  if (!confirm(`永久删除「${item.title}」及全部历史版本？所有成员的未保存修改也会丢失。`)) return
+  void action(async () => {
+    await api(`sheets/${item.id}`, 'DELETE')
+    if (sheet.value?.id === item.id) leave()
+    await list()
+  })
+}
 const error = ref(''), offline = ref(false), busy = ref(false), saving = ref(false)
 const name = ref(''), title = ref(''), username = ref('')
 const section = ref<'sheet'|'docs'|'resources'>('sheet')
@@ -91,6 +101,15 @@ async function list(preferred?: string) {
   const result = await api<Directory>('spaces')
   if (id !== ticket || !alive) return
   directory.value = result
+  if (sheet.value && space.value && !selectedSheet.value) {
+    closeHistory()
+    leave()
+    error.value = '表格已被创建者删除。'
+  }
+  if (opened.value && space.value && !space.value.documents.some(d => d.id === opened.value?.id)) {
+    opened.value = undefined
+    error.value = '文档已被创建者删除。'
+  }
   if ((sheet.value || opened.value) && !space.value) {
     opened.value=undefined
     leave()
@@ -404,9 +423,12 @@ onUnmounted(() => {
           <button class="primary" :disabled="busy || !title">新建表格</button>
         </form>
         <p v-if="!space.sheets.length">还没有表格。创建后，空间内的成员都能填写。</p>
-        <button v-for="item in space.sheets" :key="item.id" class="file" :disabled="busy" @click="action(() => open(item.id))">
+        <div v-for="item in space.sheets" :key="item.id" class="file-row">
+          <button class="file" :disabled="busy" @click="action(() => open(item.id))">
           <i aria-hidden="true"></i><span>{{ item.title }}</span><small>打开 ↗</small>
-        </button>
+          </button>
+          <button v-if="item.created_by === me?.id" class="danger doc-del" :disabled="busy" @click="removeSheet(item)">删除</button>
+        </div>
         </template>
         <h3>空间成员</h3>
         <form v-if="owner" @submit.prevent="membership(`${spaceId}/members`)">
@@ -431,6 +453,7 @@ onUnmounted(() => {
         <button @click="back" :disabled="saving">← 空间</button>
         <h2>{{ sheet.title }}</h2>
         <button @click="openHistory">历史版本</button>
+        <button v-if="selectedSheet && selectedSheet.created_by === me?.id" class="danger" :disabled="busy || saving" @click="removeSheet(selectedSheet)">删除</button>
         <small role="status">R{{ sheet.revision }} · {{ status }}</small>
       </header>
       <div class="presence">
@@ -533,7 +556,7 @@ nav button,.file { width:100%; text-align:left; padding:14px 12px; border-color:
 nav button { margin-top:5px }
 nav small,nav b { color:inherit; opacity:.75; font-weight:400 }
 .file-row { display:flex; align-items:center; gap:6px; border-bottom:1px solid var(--line) }
-.file-row .file { flex:1; border-bottom:none }
+.file-row .file { flex:1; min-width:0; overflow-wrap:anywhere; border-bottom:none }
 .doc-del { flex:none; font-size:13px; padding:8px 10px }
 dialog.history { width:min(760px,94vw); max-height:86dvh; border:1px solid var(--line); border-radius:14px; padding:18px 20px; color:var(--ink); background:var(--paper) }
 dialog.history::backdrop { background:#102f2955 }
@@ -562,6 +585,7 @@ i { display:block; width:28px; height:24px; background:linear-gradient(var(--acc
 .empty i { margin:0 auto 30px; scale:1.6; rotate:-8deg }
 .empty h2 { margin-bottom:12px }
 .editor { padding:18px; flex:1; min-height:0; display:flex; flex-direction:column; gap:12px }
+.editor header { flex-wrap:wrap } .editor header h2 { min-width:0; flex:1 }
 header h2 { margin:0; font-size:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .presence,.tools { overflow:auto; white-space:nowrap; flex-shrink:0; font-size:13px }
 .presence span { flex:none; color:#225f48; border-left:2px solid #72b999; padding-left:7px }
