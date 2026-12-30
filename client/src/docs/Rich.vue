@@ -2,12 +2,7 @@
 import { computed, toRaw } from 'vue'
 import type * as Y from 'yjs'
 import { EditorContent, useEditor } from '@tiptap/vue-3'
-import StarterKit from '@tiptap/starter-kit'
-import Collaboration from '@tiptap/extension-collaboration'
-import { TextStyleKit } from '@tiptap/extension-text-style'
-import TextAlign from '@tiptap/extension-text-align'
-import Highlight from '@tiptap/extension-highlight'
-import { TableKit } from '@tiptap/extension-table'
+import { richExtensions } from './rich'
 
 const props = defineProps<{ doc: Y.Doc }>()
 const fonts = [['', '默认字体'], ['Microsoft YaHei', '微软雅黑'], ['SimSun', '宋体'], ['KaiTi', '楷体'], ['FangSong', '仿宋'], ['Georgia', 'Georgia'], ['Consolas', 'Consolas']]
@@ -30,13 +25,7 @@ function paste(html: string) {
   return template.innerHTML
 }
 const editor = useEditor({
-  extensions: [
-    StarterKit.configure({ undoRedo:false, link:false, heading:{ levels:[1,2,3] } }),
-    Collaboration.configure({ document:toRaw(props.doc) }),
-    TextStyleKit.configure({ backgroundColor:false }),
-    TextAlign.configure({ types:['heading','paragraph'], defaultAlignment:'left' }),
-    Highlight, TableKit.configure({ table:{ resizable:true, cellMinWidth:56 } }),
-  ],
+  extensions: richExtensions(toRaw(props.doc)),
   editorProps: {
     attributes: { 'aria-label':'文档正文', role:'textbox', 'aria-multiline':'true', spellcheck:'false' },
     transformPastedHTML:paste,

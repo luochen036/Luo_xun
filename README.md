@@ -33,6 +33,19 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 2. 在“文件”选择好友，发送文件。网页上限 20 MiB，保存后重新选取该文件复核；桌面上限 512 MiB，分块大小 4 MiB。单个账号在同一终端和服务器一次保留一个任务。断线重连后核对分块；应用重启后使用原账号点击继续。文件校验通过才显示“已验证”。可定期执行 `server/manage.py expire_uploads` 清理失效分块。
 3. 在“协作”新建空间，输入用户名邀请，成员接受后协作。空间内包含在线表格、文档与导图、共享资源三个入口。表格点击格子在编辑栏输入，回车或换格保存；可清空及增删行列。不同格保留，同格按服务端最终修订，已删除目标拒绝写入。离线草稿仅留在当前界面内存，离开或刷新前确认保存。每表最多 200 行 × 52 列，单格 1000 字符，编码后快照限 512 KiB。
 
+### 历史版本查看与恢复（选做 20）
+
+更新服务端后先执行 `migrate`（`collab.0004_document_versions`）、重新构建前端并重启单个 Uvicorn 进程。
+
+- **在线表格**：编辑器右上角「历史版本」列出全部修订（操作者、时间、操作摘要）。「查看」按修订日志回放该版本的只读快照；「恢复」以所选快照生成一个**新修订**并广播，其他客户端经修订流/快照自动同步，无需刷新。恢复不删除后续修订记录，行列 ID 永不复用。
+- **协作文档**（富文本/Markdown/导图）：编辑器顶部「历史版本」列出每次保存的版本。「查看」重建该版本的只读预览（富文本为沙箱 HTML、Markdown 为渲染预览、导图为 SVG）；「恢复」由客户端构建目标版本的完整 Yjs 快照提交服务端，服务端开启新 epoch 并将其存为快照修订，所有成员检测到 epoch 变化后自动重建文档。恢复会丢弃各端未保存的本地修改，确认弹窗会提示。
+- 文档恢复快照限 3 MiB；表格历史快照沿用 512 KiB 编码上限。版本列表分页加载，成员资格在每次查询、恢复时重新校验。
+
+### 文档导出与删除
+
+- **导出**：文档编辑器顶部「导出」按类型生成文件——富文本 `.html`（含内联样式）、Markdown `.md`、思维导图 `.svg`（完整展开的独立矢量图）。Markdown 工具栏内原有的 `.md` 导出保留。
+- **删除**：仅创建者可删除文档（文档列表行与编辑器顶部均有「删除」按钮，其他成员不可见）。删除需要确认，服务端校验创建者身份；删除后所有成员的界面即时关闭该文档并提示，历史版本一并删除，不可撤销。迁移前创建、未记录创建者的旧文档由空间所有者删除。
+
 ### 协作文档与思维导图（选做 14）
 
 更新代码后执行 `migrate`、重新构建前端并重启单个 Uvicorn 进程。在「协作 → 选择空间 → 文档与导图」选择类型并新建，即可进入编辑器；标题会预填“未命名…”（可修改，清空时仍使用默认名）。适合文字报告、Markdown 技术笔记和结构化思路整理；不提供 `.docx`/`.doc` 导入导出、PDF 排版或在线演示，也不是完整的 Microsoft Word 替代品。
@@ -41,7 +54,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 - **Markdown**：CodeMirror 源码编辑、工具栏（标题、强调、列表、引用、代码、链接、表格）、实时预览与编辑/分栏/预览切换、撤销/重做、`.md` 下载。预览禁用原始 HTML、外部图片和脚本，链接仅允许 http(s)。
 - **思维导图**：添加子主题/同级主题、选中后在编辑框修改文字、删除分支、拖动主题改变父分支、折叠/展开、5 组颜色与加粗、向右/向下布局、拖动画布平移、滚轮缩放、适应画布、撤销/重做。
 
-文档由 Yjs 共享更新合并，经 REST 逐版本保存，提交后 WebSocket 通知其他成员拉取。参与者心跳显示正在打开同一文档的成员（最多 40 秒超时清理）。支持多人合并编辑，但离线草稿只在当前打开页面内存中，刷新会丢失未提交内容；每份文档累计更新上限 16 MiB，单次更新 1 MiB。退出空间或被移除后，后续查询、提交、读取和下载均会重新校验成员资格。
+文档由 Yjs 共享更新合并，经 REST 逐版本保存，提交后 WebSocket 通知其他成员拉取。参与者心跳显示正在打开同一文档的成员（最多 40 秒超时清理）。支持多人合并编辑，但离线草稿只在当前打开页面内存中，刷新会丢失未提交内容；每份文档累计更新上限 16 MiB，单次更新 1 MiB。历史版本恢复通过新 epoch 的完整快照实现，携带旧 epoch 的提交会被服务端拒绝并触发重新同步。退出空间或被移除后，后续查询、提交、读取、下载、恢复和删除均会重新校验成员资格。
 
 ### 好友在线状态（第 1 项进阶）
 
@@ -98,7 +111,7 @@ Remove-Item Env:LX_ADMIN_PASSWORD
 Push-Location server
 ..\.venv\Scripts\python.exe manage.py test --keepdb
 Pop-Location
-node --test client/src/files/desktop.test.cjs client/src/files/folder.test.cjs client/src/collab/sheet.test.mjs client/src/docs/sync.test.mjs
+node --test client/src/files/desktop.test.cjs client/src/files/folder.test.cjs client/src/collab/sheet.test.mjs client/src/docs/sync.test.mjs client/src/docs/mindmap.test.mjs
 npm.cmd --prefix client run smoke
 ```
 
@@ -107,6 +120,7 @@ npm.cmd --prefix client run smoke
 ```powershell
 python -X utf8 scripts/browser_test.py
 python -X utf8 scripts/docs_test.py
+python -X utf8 scripts/history_test.py
 python -X utf8 scripts/presence_test.py
 $env:LX_ADMIN_USERNAME='测试管理员用户名'; $env:LX_ADMIN_PASSWORD='测试管理员密码'; python -X utf8 scripts/admin_test.py
 Push-Location client

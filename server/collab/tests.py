@@ -78,7 +78,7 @@ class Sheets(Setup, APITestCase):
         with patch('collab.documents.notify') as push:
             first = self.client.post(endpoint, op, format='json')
             self.assertEqual(first.data, {'revision':1})
-            push.assert_called_once_with([self.a.pk], 'document.changed', {'id':doc['id'], 'revision':1})
+            push.assert_called_once_with([self.a.pk], 'document.changed', {'id':doc['id'], 'revision':1, 'epoch':1})
         self.assertEqual(self.client.post(endpoint, op, format='json').status_code, 200)
         self.assertEqual(self.client.post(endpoint, {**op, 'data':base64.b64encode(b'other-bytes').decode()}, format='json').status_code, 409)
         for data in ('***', 'YQ==', base64.b64encode(b'x'*(1024**2+1)).decode()):
@@ -173,6 +173,100 @@ class Sheets(Setup, APITestCase):
             self.client.delete(f'{self.space}/members/{self.b.id}')
             self.assertEqual(push.call_args_list[0].args[:2], ([self.a.id], 'sheet.presence.snapshot'))
         self.assertEqual(Presence.objects.count(), 1)
+
+    def test_sheet_snapshot_and_restore(self):
+        self.submit(write_cell('第一版', 1, 1))
+        inserted = self.submit({'type': 'insert_row', 'after_id': 1}, write_cell('第二版', 2, 1)).data
+        new_row = inserted['ops'][0]['id']
+        self.submit(write_cell('第三版', 1, 1))
+        first = self.client.get(self.sheet + '/snapshot?revision=1').data
+        self.assertEqual((first['revision'], first['cells']), (1, {'1:1': '第一版'}))
+        second = self.client.get(self.sheet + '/snapshot?revision=2').data
+        self.assertIn(new_row, second['rows'])
+        self.assertEqual(second['cells'], {'1:1': '第一版', '2:1': '第二版'})
+        self.assertEqual(self.client.get(self.sheet + '/snapshot?revision=0').data['cells'], {})
+        self.assertEqual(self.client.get(self.sheet + '/snapshot?revision=99').status_code, 400)
+        op_id = str(uuid4())
+        with patch('collab.views.notify') as push:
+            result = self.client.post(self.sheet + '/restore', {'revision': 1, 'op_id': op_id}, format='json')
+            self.assertEqual(result.status_code, 201)
+            self.assertEqual(result.data['ops'], [{'type': 'restore', 'to_revision': 1}])
+            push.assert_called_once()
+        retry = self.client.post(self.sheet + '/restore', {'revision': 1, 'op_id': op_id}, format='json')
+        self.assertEqual(retry.data['revision'], result.data['revision'])
+        state = self.client.get(self.sheet).data
+        self.assertEqual((state['revision'], state['cells']), (4, {'1:1': '第一版'}))
+        self.assertNotIn(new_row, state['rows'])
+        # Axis IDs are never reused, including after a restore.
+        again = self.submit({'type': 'insert_row', 'after_id': 1}).data['ops'][0]['id']
+        self.assertGreater(again, new_row)
+        self.assertEqual(self.client.post(self.sheet + '/restore', {'revision': 5}, format='json').status_code, 400)
+        self.assertEqual(self.client.post(self.sheet + '/restore', {'revision': 99}, format='json').status_code, 400)
+        # A restore that follows another restore still replays to the requested state.
+        self.submit(write_cell('恢复后', 1, 1))
+        self.assertEqual(self.client.post(self.sheet + '/restore', {'revision': 2}, format='json').status_code, 201)
+        state = self.client.get(self.sheet).data
+        self.assertEqual(state['cells'], second['cells'])
+        self.assertIn(new_row, state['rows'])
+        self.client.force_authenticate(self.c)
+        self.assertEqual(self.client.get(self.sheet + '/snapshot').status_code, 404)
+        self.assertEqual(self.client.post(self.sheet + '/restore', {'revision': 1}, format='json').status_code, 404)
+
+    def test_document_versions_restore_and_delete(self):
+        url = self.space + '/documents'
+        doc = self.client.post(url, {'title': '版本实验', 'kind': 'markdown'}, format='json').json()
+        self.assertEqual(doc['created_by'], self.a.pk)
+        endpoint = url + '/' + doc['id']
+
+        def post(data):
+            return self.client.post(endpoint, {'op_id': str(uuid4()),
+                                               'data': base64.b64encode(data).decode()}, format='json')
+        post(b'update-one')
+        self.invite(self.b)
+        post(b'update-two')
+        versions = self.client.get(endpoint + '/versions').data
+        self.assertEqual([v['revision'] for v in versions['items']], [1, 2])
+        self.assertEqual(versions['items'][1]['actor'], 'bob')
+        self.assertEqual(versions['epoch'], 1)
+        self.assertEqual(self.client.get(endpoint + '/versions?after=9').status_code, 400)
+        snapshot = base64.b64encode(b'full-state-snapshot').decode()
+        result = self.client.post(endpoint + '/restore', {'revision': 1, 'data': snapshot}, format='json')
+        self.assertEqual(result.status_code, 201)
+        self.assertEqual((result.data['revision'], result.data['epoch']), (3, 2))
+        current = self.client.get(endpoint + '?after=0').data
+        self.assertEqual(current['epoch'], 2)
+        self.assertEqual([i['revision'] for i in current['items']], [3])
+        history = self.client.get(endpoint + '?after=0&epoch=1').data
+        self.assertEqual([i['revision'] for i in history['items']], [1, 2])
+        # Submissions carrying a stale epoch are refused until the client resyncs.
+        stale = self.client.post(endpoint, {'op_id': str(uuid4()), 'epoch': 1,
+                                            'data': base64.b64encode(b'late').decode()}, format='json')
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(post(b'update-three').status_code, 201)
+        self.assertEqual(self.client.post(endpoint + '/restore', {'revision': 99, 'data': snapshot}, format='json').status_code, 400)
+        self.assertEqual(self.client.post(endpoint + '/restore', {'revision': 1, 'data': '***'}, format='json').status_code, 400)
+        # Only the creator may delete; members and strangers cannot.
+        self.assertEqual(self.client.delete(endpoint).status_code, 403)
+        self.client.force_authenticate(self.c)
+        self.assertEqual(self.client.delete(endpoint).status_code, 404)
+        self.client.force_authenticate(self.a)
+        with patch('collab.documents.notify') as push:
+            self.assertEqual(self.client.delete(endpoint).status_code, 204)
+        self.assertIn('document.deleted', [c.args[1] for c in push.call_args_list])
+        self.assertEqual(self.client.get(endpoint).status_code, 404)
+        self.assertEqual(len(self.client.get(self.spaces).json()['spaces'][0]['documents']), 0)
+
+    def test_legacy_document_delete_falls_back_to_owner(self):
+        from .models import Document
+        url = self.space + '/documents'
+        doc = self.client.post(url, {'title': '旧文档', 'kind': 'rich'}, format='json').json()
+        Document.objects.filter(pk=doc['id']).update(created_by=None)
+        listed = self.client.get(self.spaces).json()['spaces'][0]['documents'][0]
+        self.assertEqual(listed['created_by'], self.a.pk)
+        self.invite(self.b)
+        self.assertEqual(self.client.delete(url + '/' + doc['id']).status_code, 403)
+        self.client.force_authenticate(self.a)
+        self.assertEqual(self.client.delete(url + '/' + doc['id']).status_code, 204)
 
 
 @skipUnlessDBFeature('has_select_for_update')

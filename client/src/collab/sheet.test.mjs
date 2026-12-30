@@ -23,3 +23,9 @@ test('gap and deleted target require recovery, never a partial update', () => {
   assert.equal(advance(sheet, { ...revision, ops: [...revision.ops, stale] }), null)
   assert.deepEqual(sheet.cells, { '1:3': 'a', '2:4': 'b' })
 })
+
+test('a restore revision cannot be replayed and forces a snapshot fetch', () => {
+  const restore = { sheet_id: 's', revision: 2, ops: [{ type: 'restore', to_revision: 1 }] }
+  assert.equal(advance(sheet, restore), null)
+  assert.deepEqual(sheet.cells, { '1:3': 'a', '2:4': 'b' })
+})

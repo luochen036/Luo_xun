@@ -75,17 +75,23 @@ class Document(models.Model):
     space = models.ForeignKey(Space, on_delete=models.CASCADE, related_name='documents')
     title = models.CharField(max_length=80)
     kind = models.CharField(max_length=12)
+    # NULL only for documents created before 0004; the space owner acts as creator for those.
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
     revision = models.PositiveBigIntegerField(default=0)
     byte_count = models.PositiveIntegerField(default=0)
+    # A restore starts a new epoch whose first update is a full-state snapshot.
+    epoch = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
 
 
 class DocumentUpdate(models.Model):
     document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='updates')
     revision = models.PositiveBigIntegerField()
+    epoch = models.PositiveIntegerField(default=1)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     op_id = models.UUIDField()
     payload = models.BinaryField()
+    size = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

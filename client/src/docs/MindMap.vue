@@ -1,53 +1,24 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import * as Y from 'yjs'
+import { ROOT, W, H, palette, nodeText, nodeColor, resolveTree, sceneNodes } from './mindmap'
 
 const props = defineProps<{ doc: Y.Doc }>()
 const map = props.doc.getMap<unknown>('mindmap')
-const root = 'root'
-const palette = [['松绿','#176651'], ['湖蓝','#296896'], ['琥珀','#a45e17'], ['丁香','#73589f'], ['珊瑚','#b24b51']]
+const root = ROOT
 const board = ref<HTMLDivElement>(), input = ref<HTMLInputElement>()
 const active = ref(root), collapsed = ref(new Set<string>()), tick = ref(0)
 const zoom = ref(1), pan = ref({x: 48, y: 120}), hint = ref('')
-const W = 164, H = 60
 const undo = new Y.UndoManager(map, { captureTransaction: tr => tr.local })
 const canUndo = computed(() => { tick.value; return undo.undoStack.length > 0 })
 const canRedo = computed(() => { tick.value; return undo.redoStack.length > 0 })
 const layout = computed(() => { tick.value; return map.get('layout') === 'down' ? 'down' : 'right' })
-const text = (id:string) => {
-  const value = map.get(`text:${id}`)
-  return typeof value === 'string' ? value.slice(0,120) : id === root ? '中心主题' : '新主题'
-}
-function color(id:string) {
-  const value = map.get(`color:${id}`)
-  return palette.find(p => p[1] === value)?.[1] ?? palette[0][1]
-}
+const text = (id:string) => nodeText(map, id)
+const color = (id:string) => nodeColor(map, id)
 // Keep structure and styling on separate keys. No writes are needed for an empty document.
 const tree = computed(() => {
   tick.value
-  const parents = new Map<string,string>()
-  for (const [key, value] of map) {
-    if (/^parent:[a-f0-9-]{36}$/.test(key) && typeof value === 'string') parents.set(key.slice(7), value)
-  }
-  const children = new Map<string,string[]>([[root,[]]])
-  const ids = Array.from(parents.keys()).sort()
-  for (const id of ids) children.set(id, [])
-  // Concurrent moves can form a cycle, or a parent can disappear during insertion.
-  // Resolve to the same visible tree on every client without writing repairs back.
-  const visited = new Set([root])
-  for (const id of ids) {
-    let node = id
-    const chain = new Set<string>()
-    while (!visited.has(node)) {
-      chain.add(node)
-      const parent = parents.get(node)!
-      if (!children.has(parent) || chain.has(parent)) { parents.set(node, root); break }
-      node = parent
-    }
-    for (const seen of chain) visited.add(seen)
-    children.get(parents.get(id)!)!.push(id)
-  }
-  return {parents, children}
+  return resolveTree(map)
 })
 function branch(id:string) {
   const nodes = [id]
@@ -55,40 +26,8 @@ function branch(id:string) {
   return nodes
 }
 const scene = computed(() => {
-  const down = layout.value === 'down'
-  const {children, parents} = tree.value
-  const order = [root], depths = new Map([[root,0]])
-  for (const id of order) {
-    if (collapsed.value.has(id)) continue
-    for (const child of children.get(id)!) {
-      order.push(child)
-      depths.set(child, depths.get(id)! + 1)
-    }
-  }
-  const spans = new Map<string,number>(), starts = new Map([[root,0]])
-  for (const id of [...order].reverse()) {
-    const count = children.get(id)!.reduce((sum,child) => sum + (spans.get(child) ?? 0), 0)
-    spans.set(id, count || 1)
-  }
-  const positions = new Map<string,{x:number;y:number}>()
-  const nodes = order.map(id => {
-    const kids = children.get(id)!
-    let cursor = starts.get(id)!
-    const cross = (cursor + spans.get(id)! / 2 - spans.get(root)! / 2) * (down ? W+28 : H+30)
-    const along = depths.get(id)! * (down ? H+66 : W+80)
-    for (const child of kids) { starts.set(child, cursor); cursor += spans.get(child) ?? 0 }
-    const x = down ? cross : along, y = down ? along : cross
-    const parent = positions.get(parents.get(id)!)
-    let line = ''
-    if (parent) {
-      const a = parent.x + (down ? W/2 : W), b = parent.y + (down ? H : H/2)
-      const c = x + (down ? W/2 : 0), d = y + (down ? 0 : H/2)
-      line = down ? `M${a},${b} C${a},${b+36} ${c},${d-36} ${c},${d}` : `M${a},${b} C${a+44},${b} ${c-44},${d} ${c},${d}`
-    }
-    positions.set(id,{x,y})
-    return {id,x,y,line,children:kids.length,label:text(id),color:color(id),bold:map.get(`bold:${id}`) === true}
-  })
-  return {nodes,positions}
+  tick.value
+  return sceneNodes(map, collapsed.value)
 })
 const selected = computed(() => scene.value.nodes.find(n => n.id === active.value) ?? scene.value.nodes[0])
 function fit() {

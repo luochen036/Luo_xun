@@ -1,7 +1,7 @@
 import json
 import logging
 from datetime import timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.contrib.auth.models import User
 from django.db import transaction
@@ -12,7 +12,7 @@ from rest_framework.exceptions import APIException, NotFound, ValidationError
 from rest_framework.response import Response
 
 from config.events import notify
-from .models import DocumentReader, Presence, Sheet, Space, SpaceMember
+from .models import Document, DocumentReader, Presence, Sheet, Space, SpaceMember, blank_sheet
 
 log = logging.getLogger(__name__)
 
@@ -66,14 +66,16 @@ def spaces(request):
     for space in joined.prefetch_related(
         Prefetch('members', queryset=SpaceMember.objects.select_related('user').order_by('pk')),
         Prefetch('sheets', queryset=Sheet.objects.only('space_id', 'title').order_by('created_at')),
-        'documents',
+        Prefetch('documents', queryset=Document.objects.select_related('created_by')),
     ):
         result.append({
             'id': str(space.id), 'name': space.name, 'owner_id': space.owner_id,
             'members': [{'id': m.user_id, 'username': m.user.username, 'pending': not m.joined_at}
                         for m in space.members.all() if m.joined_at or space.owner_id == request.user.id],
             'sheets': [{'id': str(s.id), 'title': s.title} for s in space.sheets.all()],
-            'documents': [{'id': str(d.id), 'title': d.title, 'kind': d.kind}
+            'documents': [{'id': str(d.id), 'title': d.title, 'kind': d.kind,
+                           'created_by': d.created_by_id or space.owner_id,
+                           'creator': d.created_by.username if d.created_by else space.owner.username}
                           for d in sorted(space.documents.all(), key=lambda d: d.created_at, reverse=True)],
         })
     return Response({'spaces': result, 'invites': invites})
@@ -188,9 +190,8 @@ def target(axis, value):
     return value
 
 
-def apply(sheet, op):
+def apply(state, op, next_axis_id):
     kind = op.get('type')
-    state = sheet.state
     cells = state['cells']
     if kind in ('set_cell', 'clear_cell'):
         row = target(state['rows'], op.get('row_id'))
@@ -203,7 +204,7 @@ def apply(sheet, op):
             cells[key] = value
         else:
             cells.pop(key, None)
-        return
+        return next_axis_id
     if kind not in ('insert_row', 'insert_column', 'delete_row', 'delete_column'):
         raise ValidationError('未知的表格操作')
     row_axis = kind.endswith('_row')
@@ -214,8 +215,10 @@ def apply(sheet, op):
         after = op.get('after_id')
         index = len(axis) if after is None else axis.index(target(axis, after)) + 1
         # Never reuse IDs, including after deletion. The accepted log carries assigned IDs.
-        op['id'] = sheet.next_axis_id
-        sheet.next_axis_id += 1
+        # Replayed historical ops already carry their assigned ID.
+        if 'id' not in op:
+            op['id'] = next_axis_id
+            next_axis_id += 1
         axis.insert(index, op['id'])
     else:
         value = target(axis, op.get('row_id' if row_axis else 'col_id'))
@@ -224,6 +227,7 @@ def apply(sheet, op):
         axis.remove(value)
         index = 0 if row_axis else 1
         state['cells'] = {k: v for k, v in cells.items() if k.split(':')[index] != str(value)}
+    return next_axis_id
 
 
 def event(record):
@@ -250,7 +254,7 @@ def operations(request, sheet_id):
             raise Conflict('操作编号已用于其他提交')
         return Response(event(old))
     for op in ops:
-        apply(sheet, op)
+        sheet.next_axis_id = apply(sheet.state, op, sheet.next_axis_id)
     if len(json.dumps(sheet.state)) > 524288:
         raise ValidationError('表格内容已超过 512 KiB 编码上限，请拆分表格')
     sheet.revision += 1
@@ -277,3 +281,58 @@ def revisions(request, sheet_id):
     cursor = items[-1]['revision'] if items else after
     return Response({'items': items, 'revision': sheet.revision, 'next_cursor': cursor,
                      'has_more': cursor < sheet.revision})
+
+
+def replay(sheet, upto):
+    """Rebuild the state at a historical revision from the accepted operation log."""
+    state = blank_sheet()
+    next_axis_id = 17
+    for record in sheet.revisions.filter(revision__lte=upto).order_by('revision'):
+        ops = record.operations
+        if len(ops) == 1 and ops[0].get('type') == 'restore':
+            state = replay(sheet, ops[0]['to_revision'])
+            continue
+        for op in ops:
+            next_axis_id = apply(state, op, next_axis_id)
+    return state
+
+
+@api_view(['GET'])
+def snapshot_at(request, sheet_id):
+    sheet = authorized(request, sheet_id)
+    try:
+        revision = int(request.query_params.get('revision', sheet.revision))
+        if not 0 <= revision <= sheet.revision:
+            raise ValueError
+    except ValueError:
+        raise ValidationError('修订号无效')
+    return Response({'id': str(sheet.id), 'title': sheet.title, 'revision': revision, **replay(sheet, revision)})
+
+
+@api_view(['POST'])
+@transaction.atomic
+def restore_sheet(request, sheet_id):
+    sheet = authorized(request, sheet_id, lock=True)
+    try:
+        target_rev = int(body(request).get('revision'))
+        if not 0 <= target_rev < sheet.revision:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ValidationError('请选择一个早于当前修订的历史版本')
+    if target_rev and not sheet.revisions.filter(revision=target_rev).exists():
+        raise ValidationError('没有这个版本')
+    op_id = uuid_field(request, 'op_id') if 'op_id' in body(request) else uuid4()
+    old = sheet.revisions.filter(op_id=op_id).first()
+    if old:
+        return Response(event(old))
+    state = replay(sheet, target_rev)
+    if len(json.dumps(state)) > 524288:
+        raise ValidationError('历史快照超过 512 KiB 编码上限')
+    # The restore is a fresh revision so every client syncs it through the normal log/snapshot path.
+    sheet.revision += 1
+    sheet.state = state
+    sheet.save(update_fields=['state', 'revision', 'updated_at'])
+    data = event(sheet.revisions.create(revision=sheet.revision, actor=request.user, op_id=op_id,
+                                        operations=[{'type': 'restore', 'to_revision': target_rev}]))
+    notify(member_ids(sheet.space_id), 'sheet.revised', data)
+    return Response(data, status=201)

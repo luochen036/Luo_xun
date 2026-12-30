@@ -32,3 +32,22 @@ test('three concurrent clients retain every rich, Markdown and map edit after ex
     assert.equal(state[0].map.find(([key]) => key === 'text:node-' + i)[1], '主题 ' + i)
   }
 })
+
+test('a restore snapshot rebuilds the exact historical state in a fresh epoch doc', () => {
+  const live = new Y.Doc()
+  const text = live.getText('markdown')
+  const updates = []
+  live.on('update', update => updates.push(update))
+  text.insert(0, '第一版')
+  const boundary = updates.length
+  text.insert(text.length, '·第二版')
+  // Rebuild the historical state from the epoch updates up to the chosen revision.
+  const snapshot = new Y.Doc()
+  updates.slice(0, boundary).forEach(update => Y.applyUpdate(snapshot, update))
+  assert.equal(snapshot.getText('markdown').toString(), '第一版')
+  // The new epoch starts from the full-state snapshot, not from the live history.
+  const restored = new Y.Doc()
+  Y.applyUpdate(restored, Y.encodeStateAsUpdate(snapshot))
+  assert.equal(restored.getText('markdown').toString(), '第一版')
+  snapshot.destroy(); restored.destroy(); live.destroy()
+})

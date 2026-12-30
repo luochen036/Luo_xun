@@ -8,6 +8,8 @@ export type Operation =
   | { type: 'insert_row' | 'insert_column'; after_id?: number; id?: number }
   | { type: 'delete_row'; row_id: number }
   | { type: 'delete_column'; col_id: number }
+  // Server-created revision: clients cannot replay it and fall back to a full snapshot.
+  | { type: 'restore'; to_revision: number }
 export type Revision = {
   sheet_id: string; op_id: string; actor_id: number; revision: number; ops: Operation[]; committed_at: string
 }

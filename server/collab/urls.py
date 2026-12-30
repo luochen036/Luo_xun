@@ -6,6 +6,8 @@ urlpatterns = [
     path('spaces', views.spaces),
     path('spaces/<uuid:space_id>/documents', documents.create),
     path('spaces/<uuid:space_id>/documents/<uuid:pk>', documents.updates),
+    path('spaces/<uuid:space_id>/documents/<uuid:pk>/versions', documents.versions),
+    path('spaces/<uuid:space_id>/documents/<uuid:pk>/restore', documents.restore_document),
     path('spaces/<uuid:space_id>/documents/<uuid:pk>/readers', documents.readers),
     path('spaces/<uuid:space_id>/resources', resources.library),
     path('spaces/<uuid:space_id>/resources/<uuid:pk>', resources.change),
@@ -18,4 +20,6 @@ urlpatterns = [
     path('sheets/<uuid:sheet_id>/presence', views.presence),
     path('sheets/<uuid:sheet_id>/operations', views.operations),
     path('sheets/<uuid:sheet_id>/revisions', views.revisions),
+    path('sheets/<uuid:sheet_id>/snapshot', views.snapshot_at),
+    path('sheets/<uuid:sheet_id>/restore', views.restore_sheet),
 ]

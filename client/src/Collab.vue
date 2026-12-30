@@ -7,11 +7,11 @@ import { advance, type Operation, type Revision, type Sheet } from './collab/she
 type Person = { id: number; username: string; pending?: boolean }
 const Studio = defineAsyncComponent(() => import('./docs/Studio.vue'))
 const types = {rich:'富文本文档', markdown:'Markdown', map:'思维导图'}
-type Doc = {id:string; title:string; kind:keyof typeof types}
+type Doc = {id:string; title:string; kind:keyof typeof types; created_by?:number; creator?:string}
 type Space = { id: string; name: string; owner_id: number; members: Person[]; sheets: Pick<Sheet, 'id' | 'title'>[]; documents:Doc[] }
 type Directory = { spaces: Space[]; invites: { id: string; name: string; owner: string }[] }
 type Participants = { sheet_id: string; version: number; users: Person[] }
-type Page = { items: Revision[]; revision: number; has_more: boolean }
+type Page = { items: Revision[]; revision: number; has_more: boolean; next_cursor: number }
 const directory = ref<Directory>({ spaces: [], invites: [] })
 const spaceId = ref(''), space = computed(() => directory.value.spaces.find(s => s.id === spaceId.value))
 const owner = computed(() => space.value?.owner_id === me.value?.id)
@@ -34,6 +34,14 @@ function createDoc() {
     const doc=await api<Doc>(`spaces/${id}/documents`, 'POST', {title,kind:kind.value})
     docTitle.value=defaultTitle()
     if (id===spaceId.value) opened.value=doc
+    await list()
+  })
+}
+function removeDoc(doc: Doc) {
+  if (!confirm(`删除「${doc.title}」？所有成员将无法访问，历史版本一并删除，无法撤销。`)) return
+  void action(async () => {
+    await api(`spaces/${spaceId.value}/documents/${doc.id}`, 'DELETE')
+    if (opened.value?.id === doc.id) opened.value = undefined
     await list()
   })
 }
@@ -71,6 +79,7 @@ function back() {
 function fail(e: unknown) {
   error.value = e instanceof Error ? e.message : '请求失败，请稍后重试'
 }
+const describe = (e: unknown) => e instanceof Error ? e.message : '请求失败，请稍后重试'
 async function action(work: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
@@ -247,6 +256,69 @@ function discard() {
   error.value = ''
   void sync()
 }
+// ---- Sheet history versions ----
+const historyDialog = ref<HTMLDialogElement>()
+const historyOpen = ref(false), versions = ref<Revision[]>([]), vBusy = ref(false), vError = ref('')
+const snapshot = shallowRef<Sheet>()
+const newest = computed(() => [...versions.value].reverse())
+const vTime = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+const actorName = (id: number) => space.value?.members.find(m => m.id === id)?.username || `成员 ${id}`
+const opLabels: Record<string, string> = { set_cell: '填写单元格', clear_cell: '清空单元格', insert_row: '插行', delete_row: '删行', insert_column: '插列', delete_column: '删列' }
+function opSummary(rev: Revision) {
+  const labels = rev.ops.map(op => op.type === 'restore' ? `恢复自 R${op.to_revision}` : opLabels[op.type] || op.type)
+  const text = labels.join('、')
+  return text.length > 60 ? text.slice(0, 60) + '…' : text
+}
+async function openHistory() {
+  if (!sheet.value) return
+  historyOpen.value = true
+  versions.value = []
+  vError.value = ''
+  snapshot.value = undefined
+  await nextTick()
+  historyDialog.value?.showModal()
+  await loadVersions()
+}
+function closeHistory() {
+  historyDialog.value?.close()
+}
+async function loadVersions() {
+  if (!sheet.value || vBusy.value) return
+  vBusy.value = true
+  const id = sheet.value.id
+  try {
+    let cursor = 0
+    for (let page = 0; page < 10; page++) {
+      const result = await api<Page>(`sheets/${id}/revisions?after_rev=${cursor}&limit=50`)
+      if (!sheet.value || sheet.value.id !== id) return
+      versions.value.push(...result.items)
+      cursor = result.next_cursor
+      if (!result.has_more) break
+    }
+  } catch (e) { vError.value = describe(e) }
+  finally { vBusy.value = false }
+}
+async function viewVersion(rev: Revision) {
+  if (!sheet.value || vBusy.value) return
+  vBusy.value = true
+  vError.value = ''
+  try {
+    snapshot.value = await api<Sheet>(`sheets/${sheet.value.id}/snapshot?revision=${rev.revision}`)
+  } catch (e) { vError.value = describe(e) }
+  finally { vBusy.value = false }
+}
+async function restoreVersion(rev: { revision: number }) {
+  if (!sheet.value || vBusy.value) return
+  if (!confirm(`恢复到 R${rev.revision}？将生成一个新修订并同步给所有成员。`)) return
+  vBusy.value = true
+  vError.value = ''
+  try {
+    await api(`sheets/${sheet.value.id}/restore`, 'POST', { revision: rev.revision })
+    closeHistory()
+    void sync()
+  } catch (e) { vError.value = describe(e) }
+  finally { vBusy.value = false }
+}
 function refresh() {
   void list().catch(fail)
   void sync()
@@ -257,6 +329,10 @@ onEvent((type, data) => {
   if (type === 'space.changed') void list().catch(fail)
   if (type === 'sheet.presence.snapshot') presence(data)
   if (type === 'sheet.revised' && !receive(data)) void sync()
+  if (type === 'document.deleted') {
+    if (opened.value?.id === data.id) { opened.value = undefined; error.value = '文档已被创建者删除。' }
+    void list().catch(fail)
+  }
 })
 function warn(event: BeforeUnloadEvent) {
   if (dirty.value) event.preventDefault()
@@ -315,9 +391,12 @@ onUnmounted(() => {
             <button class="primary" :disabled="busy">新建{{ types[kind] }}</button>
           </form>
           <p v-if="!space.documents.length">新建后，空间成员可以同时编辑，变更自动保存。</p>
-          <button class="file" v-for="doc in space.documents" :key="doc.id" :disabled="busy" @click="opened=doc">
-            <small>{{ types[doc.kind] }}</small><span>{{ doc.title }}</span><small>打开 ↗</small>
-          </button>
+          <div class="file-row" v-for="doc in space.documents" :key="doc.id">
+            <button class="file" :disabled="busy" @click="opened=doc">
+              <small>{{ types[doc.kind] }}</small><span>{{ doc.title }}</span><small>{{ doc.creator ? doc.creator + ' · ' : '' }}打开 ↗</small>
+            </button>
+            <button v-if="doc.created_by === me?.id" class="danger doc-del" :disabled="busy" title="仅创建者可删除" @click="removeDoc(doc)">删除</button>
+          </div>
         </template>
         <template v-if="section==='sheet'">
         <form @submit.prevent="createSheet">
@@ -351,6 +430,7 @@ onUnmounted(() => {
       <header>
         <button @click="back" :disabled="saving">← 空间</button>
         <h2>{{ sheet.title }}</h2>
+        <button @click="openHistory">历史版本</button>
         <small role="status">R{{ sheet.revision }} · {{ status }}</small>
       </header>
       <div class="presence">
@@ -385,6 +465,40 @@ onUnmounted(() => {
       </div>
       <footer>{{ sheet.rows.length }} 行 × {{ sheet.columns.length }} 列 · 换格自动保存 · 同格以服务端最后提交为准</footer>
     </div>
+    <dialog v-if="historyOpen" ref="historyDialog" class="history" aria-labelledby="sheet-history-title" @close="historyOpen = false; snapshot = undefined">
+      <header>
+        <h3 id="sheet-history-title">历史版本 · {{ sheet?.title }}</h3>
+        <button aria-label="关闭" @click="closeHistory()">关闭 ×</button>
+      </header>
+      <p v-if="vError" role="alert">{{ vError }}</p>
+      <template v-if="!snapshot">
+        <p class="hint">恢复会以所选快照生成一个新修订并同步给所有成员；当前修订不可恢复。</p>
+        <div class="vlist">
+          <p v-if="vBusy && !versions.length">正在读取修订记录…</p>
+          <div v-for="rev in newest" :key="rev.revision" class="vrow">
+            <strong>R{{ rev.revision }}</strong>
+            <span>{{ actorName(rev.actor_id) }} · {{ vTime.format(new Date(rev.committed_at)) }}</span>
+            <small>{{ opSummary(rev) }}</small>
+            <button :disabled="vBusy" @click="viewVersion(rev)">查看</button>
+            <button :disabled="vBusy || rev.revision === sheet?.revision" @click="restoreVersion(rev)">恢复</button>
+          </div>
+          <p v-if="!versions.length && !vBusy">还没有修订记录。</p>
+        </div>
+      </template>
+      <template v-else>
+        <p class="hint">R{{ snapshot.revision }} 快照（只读） <button @click="snapshot = undefined">← 返回列表</button></p>
+        <div class="vgrid">
+          <table :aria-label="`R${snapshot.revision} 快照`">
+            <thead><tr><th></th><th v-for="(c, j) in snapshot.columns" :key="c" scope="col">{{ label(j) }}</th></tr></thead>
+            <tbody><tr v-for="(r, i) in snapshot.rows" :key="r">
+              <th scope="row">{{ i + 1 }}</th>
+              <td v-for="c in snapshot.columns" :key="c">{{ snapshot.cells[`${r}:${c}`] }}</td>
+            </tr></tbody>
+          </table>
+        </div>
+        <footer><button class="primary" :disabled="vBusy || snapshot.revision === sheet?.revision" @click="snapshot && restoreVersion(snapshot)">恢复此版本</button></footer>
+      </template>
+    </dialog>
   </section>
 </template>
 
@@ -418,6 +532,26 @@ button:disabled { cursor:not-allowed; opacity:.48 }
 nav button,.file { width:100%; text-align:left; padding:14px 12px; border-color:transparent; white-space:normal }
 nav button { margin-top:5px }
 nav small,nav b { color:inherit; opacity:.75; font-weight:400 }
+.file-row { display:flex; align-items:center; gap:6px; border-bottom:1px solid var(--line) }
+.file-row .file { flex:1; border-bottom:none }
+.doc-del { flex:none; font-size:13px; padding:8px 10px }
+dialog.history { width:min(760px,94vw); max-height:86dvh; border:1px solid var(--line); border-radius:14px; padding:18px 20px; color:var(--ink); background:var(--paper) }
+dialog.history::backdrop { background:#102f2955 }
+.history h3 { margin:0; font-size:16px; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.history .hint { color:var(--muted); font-size:12px; margin:8px 0 }
+.history [role=alert] { background:#fff1cf; padding:6px 10px; border-radius:6px; color:#754811; font-size:13px }
+.vlist { max-height:48dvh; overflow:auto }
+.vrow { display:flex; align-items:center; gap:10px; padding:9px 4px; border-bottom:1px solid var(--line); font-size:13px }
+.vrow strong { font-family:Consolas,monospace; min-width:3.5em; flex:none }
+.vrow span { color:var(--muted); flex:none }
+.vrow small { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.vrow button { flex:none; font-size:13px; padding:6px 10px }
+.vgrid { max-height:46dvh; overflow:auto; border:1px solid var(--line) }
+.vgrid table { border-spacing:0; width:100%; font-size:13px }
+.vgrid th,.vgrid td { border:solid var(--line); border-width:0 1px 1px 0; padding:6px 10px; height:32px }
+.vgrid th { background:#edf0e9; font-weight:500; color:var(--muted) }
+.vgrid td { min-width:100px; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:pre }
+.history footer { display:flex; justify-content:flex-end; margin-top:12px }
 .invite,.notice { padding:12px; background:#fff1d3; color:#754811; margin:8px 0 }
 .notice { margin:0; justify-content:space-between; overflow-wrap:anywhere }
 .invite p { margin:8px 0 }
@@ -458,5 +592,7 @@ td button[aria-pressed=true] { background:#edf8ed; box-shadow:inset 0 0 0 2px va
   .formula label { min-width:2.4em }
   footer { font-size:11px }
   td button { height:44px }
+  .vrow { flex-wrap:wrap }
+  .vrow small { flex-basis:100%; order:5 }
 }
 </style>
