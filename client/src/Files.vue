@@ -2,10 +2,14 @@
 import { computed, ref } from 'vue'
 import { api, config, me, onEvent } from './api'
 import { desktop, useTransfer, webLimit, type Transfer } from './files/transfer'
+import { useNotifications } from './notifications'
 
 const friends = ref<{ id: number; username: string }[]>([])
 const items = ref<Transfer[]>([])
 const recipient = ref(0), inbox = ref(true), loading = ref(true), issue = ref('')
+const { pushNotice: notify } = useNotifications()
+const seenTransfers = new Set<string>()
+let firstTransferLoad = true
 const rows = computed(() => items.value.filter(row => (row.recipient_id === me.value?.id) === inbox.value))
 const source = ref<HTMLInputElement>(), saved = ref<HTMLInputElement>()
 let target: Transfer
@@ -16,6 +20,13 @@ async function refresh() {
     const [list, contacts] = await Promise.all([api<{ items: Transfer[] }>('transfers'), api<typeof friends.value>('friends')])
     if (request !== latest) return
     items.value = list.items
+    for (const row of list.items) {
+      if (!firstTransferLoad && row.recipient_id === me.value?.id && row.status === 'created' && !seenTransfers.has(row.id)) {
+        notify({ id: `transfer:${row.id}`, kind: 'message', title: '收到新文件', text: `${row.sender_name} 发来${row.folder ? '文件夹' : '文件'}「${row.name}」` })
+      }
+      seenTransfers.add(row.id)
+    }
+    firstTransferLoad = false
     friends.value = contacts
     if (!contacts.some(u => u.id === recipient.value)) recipient.value = 0
     issue.value = ''

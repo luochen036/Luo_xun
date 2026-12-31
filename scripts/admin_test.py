@@ -62,12 +62,14 @@ def run(browser):
         ap.get_by_label('开放新用户注册').uncheck()
         ap.get_by_label('上传上限').fill('100')
         ap.get_by_role('button', name='保存设置').click()
-        expect(ap.locator('.save-msg')).to_have_text('设置已保存并即时生效')
+        expect(ap.locator('.notice-pop')).to_contain_text('设置已保存并即时生效')
+        ap.locator('.notice-pop .notice-close').click()
         expect(ap.locator('.audit-item').first).to_contain_text('站点名称')
         expect(ap.locator('.audit-item').first).to_contain_text('洛讯测试台')
         print('settings save + audit entry OK')
 
-        expect(np.locator('.announcement')).to_contain_text('自动化联调公告')
+        expect(np.locator('.notice-pop')).to_contain_text('自动化联调公告')
+        np.locator('.notice-pop .notice-close').click()
         expect(np.locator('.rail strong')).to_have_text('洛讯测试台')
         fresh = browser.new_context(viewport={'width': 1280, 'height': 860})
         fp = fresh.new_page()
@@ -91,7 +93,7 @@ def run(browser):
         ap.get_by_label('开放新用户注册').set_checked(original['开放新用户注册'])
         ap.get_by_label('上传上限').fill(original['上传上限'])
         ap.get_by_role('button', name='保存设置').click()
-        expect(ap.locator('.save-msg')).to_contain_text('设置已保存')
+        expect(ap.locator('.notice-pop')).to_contain_text('设置已保存')
         original = None
         print('settings restored OK')
         assert not errors, errors

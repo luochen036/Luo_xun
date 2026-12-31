@@ -4,6 +4,7 @@ import { api, config, connectionLost, desktop, loadConfig, login, logout, me, on
 import Chat from './Chat.vue'
 import Files from './Files.vue'
 import Collab from './Collab.vue'
+import { useNotifications } from './notifications'
 
 const tabs = [
   ['消息','M3 5h18v12H9l-5 4V5M8 10h8M8 13h5'],
@@ -12,15 +13,7 @@ const tabs = [
 ]
 const tab = ref(0), busy = ref(true), register = ref(false), issue = ref('')
 const name = ref(''), password = ref(''), origin = ref(serverBase)
-const noticeClosed = ref(false)
-const ackKey = () => `lx-announcement-ack:${serverBase}:${me.value?.id ?? 'anon'}`
-function readAck() { try { return localStorage.getItem(ackKey()) || '' } catch { return '' } }
-function syncNotice() { noticeClosed.value = !config.value.announcement || readAck() === config.value.announcement }
-watch([() => config.value.announcement, () => me.value?.id], syncNotice, { immediate: true })
-function knowNotice() {
-  try { localStorage.setItem(ackKey(), config.value.announcement) } catch { /* storage unavailable */ }
-  noticeClosed.value = true
-}
+const { pushNotice: notify, unreadCount, openMailbox } = useNotifications()
 watch(() => config.value.registration_enabled, enabled => { if (!enabled) register.value = false })
 function openAdmin() { window.location.hash = '#/admin' }
 const presenceDialog = ref<HTMLDialogElement>(), presenceMode = ref<PresenceStatus>('online')
@@ -51,6 +44,7 @@ async function savePresence() {
     const result = await api<{status:PresenceStatus;text:string}>('presence/status', 'POST', {status: presenceMode.value, text})
     if (me.value) me.value = {...me.value, status: result.status, text: result.text}
     presenceDialog.value?.close()
+    notify({ kind: 'success', title: '状态已更新', text: result.status === 'custom' ? `当前状态：${result.text}` : `当前状态：${labels[result.status]}` })
   } catch (e:any) { presenceIssue.value = e.message }
   finally { presenceBusy.value = false }
 }
@@ -108,6 +102,9 @@ async function submit(){
       <button v-if="me.role==='admin'" title="管理员控制台" @click="openAdmin">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20v-9l4-3 4 3 4-3 4 3v9M3 20h18M8 20v-5h8v5"/></svg>管理
       </button>
+      <button class="mail-entry" type="button" :aria-label="`打开信箱，${unreadCount} 条未读`" @click="openMailbox">
+        <span class="mail-icon" aria-hidden="true">✉<b v-if="unreadCount">{{ unreadCount > 99 ? '99+' : unreadCount }}</b></span>信箱
+      </button>
       <button class="identity" :title="`${me.username} · ${selfStatus}，点击设置状态`" :aria-label="`我的状态：${selfStatus}`" @click="openPresence">
         <i :class="[selfState, {live: selfState==='online'}]"></i><span><b>{{ me.username }}</b><small>{{ selfStatus }}</small></span>
       </button>
@@ -116,7 +113,6 @@ async function submit(){
     <div class="panels">
       <p v-if="connectionLost || issue" class="reconnecting" role="status">{{issue||'实时连接中断，正在重连…'}} <button v-if="issue" @click="issue=''">关闭</button></p>
       <Chat v-show="tab===0"/><Files v-show="tab===1"/><Collab v-show="tab===2"/>
-      <p v-if="config.announcement && !noticeClosed" class="announcement" role="status">公告 · {{ config.announcement }} <button @click="knowNotice">知道了</button></p>
     </div>
     <dialog ref="presenceDialog" class="status-dialog" aria-labelledby="status-title">
       <form @submit.prevent="savePresence">
@@ -149,9 +145,9 @@ button { cursor:pointer } button:hover:not(:disabled) { border-color:var(--accen
 .enter,.switch {width:100%;padding:13px;border:0}.enter{margin-top:12px;background:var(--accent);color:white}.enter span{float:right}.switch{background:none;color:var(--accent);margin-top:8px}
 .workspace{display:flex;height:100dvh}.rail{display:flex;flex-direction:column;align-items:center;gap:10px;width:84px;padding:22px 8px 12px}.rail strong{margin-bottom:30px}.rail button{display:grid;justify-items:center;gap:4px;background:none;border:0;width:100%;font-size:13px;color:#d2e2dc;padding:12px 6px}.rail button:hover{background:#ffffff15}.rail button[aria-current]{background:#d6f778;color:#113d32}
 .rail .identity{display:flex;align-items:center;gap:7px;margin-top:auto;padding:10px 2px;width:100%;border:0;background:none;color:#f4f7e7;text-align:left;font-size:12px;overflow:hidden}.rail .identity:hover{background:#ffffff12}.rail .identity>i{display:block;flex:none;width:8px;height:8px;border-radius:50%;background:#ffac75}.rail .identity>i.live{background:#d6f778}.rail .identity>i.custom{background:#8ac9ff}.rail .identity>i.offline{background:#ffac75}.identity span{display:flex;flex-direction:column;min-width:0;line-height:1.25}.identity b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.identity small{font-size:10px;color:#bdd5cb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rail .mail-entry{position:relative}.mail-icon{position:relative;display:grid;place-items:center;font-size:18px;line-height:1}.mail-icon b{position:absolute;top:-8px;right:-12px;min-width:17px;padding:1px 4px;border-radius:99px;background:#d6f778;color:#113d32;font:700 10px/1.4 Consolas,monospace;text-align:center}
 .status-dialog{width:min(390px,91vw);border:1px solid var(--line);border-radius:16px;padding:24px;background:var(--paper);color:var(--ink);box-shadow:0 18px 50px #0b2c2a35}.status-dialog::backdrop{background:#102f2966}.status-dialog h3{margin:0 0 6px;font-size:20px}.status-dialog p{font-size:13px;color:var(--muted);margin:0 0 16px}.status-dialog form>label{display:flex;align-items:center;gap:9px;padding:11px 10px;border:1px solid var(--line);border-radius:8px;margin:8px 0;cursor:pointer}.status-dialog form>label:has(input:checked){border-color:var(--accent);background:#edf6ee}.status-dialog form>label span{margin-left:auto;color:var(--muted);font-size:12px}.status-dialog input[type=text],.status-dialog input:not([type]){width:100%;margin:8px 0 4px}.status-dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.status-dialog .primary{background:var(--accent);border-color:transparent;color:white}
 .panels{position:relative;min-width:0;min-height:0;flex:1}.reconnecting{position:absolute;z-index:20;top:0;left:50%;transform:translateX(-50%);background:#ffe3b6;color:#633209;padding:6px 14px;margin:0;border-radius:0 0 10px 10px;width:max-content;max-width:94%}
-.announcement{position:absolute;z-index:19;bottom:14px;left:50%;transform:translateX(-50%);background:#123f34;color:#f4f7e7;padding:6px 14px;margin:0;border-radius:10px;box-shadow:0 6px 22px #0b2c2a30;width:max-content;max-width:92%;overflow-wrap:anywhere}.announcement button{color:#d6f778;background:none;border:0;padding:2px 4px;margin-left:8px}
 .rail strong{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.signin .closed{color:var(--muted);font-size:13px;margin-top:10px;text-align:center}
 @media(max-width:720px){.gate{display:flex;flex-direction:column}.cover{padding:18px 8%}.cover svg,.cover div,.rail strong{display:none}.workspace{flex-direction:column-reverse}.rail{width:auto;flex-direction:row;padding:4px 8px calc(4px + env(safe-area-inset-bottom));gap:3px}.rail button{padding:6px 0;gap:0}.rail .identity{margin:auto;flex:0 0 20%;text-align:left;padding:6px 2px}.identity small{display:none}.rail svg{width:20px;height:20px}.status-dialog form>label span{display:none}}
 </style>

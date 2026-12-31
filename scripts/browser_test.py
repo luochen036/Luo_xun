@@ -9,12 +9,23 @@ def click(page, text):
     page.get_by_text(text, exact=True).first.click()
 
 
+def auto_close_notices(page):
+    page.add_init_script("""
+      document.addEventListener('DOMContentLoaded', () => {
+        const close = () => document.querySelector('.notice-pop .notice-close')?.click();
+        new MutationObserver(close).observe(document.documentElement, { childList: true, subtree: true });
+        close();
+      });
+    """)
+
+
 def run(browser):
     names = ['ui_'+secrets.token_hex(4) for _ in range(3)]
     pages = []
     failures = []
     for i, name in enumerate(names):
         page = browser.new_page(viewport={'width': 390 if i == 1 else 1280, 'height': 820})
+        auto_close_notices(page)
         page.set_default_timeout(7500)
         page.on('pageerror', lambda err: failures.append(str(err)))
         page.goto(ORIGIN)

@@ -2,12 +2,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { api, onEvent } from './api'
 import { desktop, useTransfer, webLimit, type Download } from './files/transfer'
+import { useNotifications } from './notifications'
 
 const props = defineProps<{space:string}>()
 const url = `spaces/${props.space}/resources`
+const { pushNotice: notify } = useNotifications()
 type Entry = Omit<Download, 'file_id'> & {file_id:string|null; parent:string|null; creator:string; updated:string}
 const rows = ref<Entry[]>([]), current = ref<string|null>(null), query = ref('')
-const loading = ref(true), warning = ref(''), notice = ref(''), picker = ref<HTMLInputElement>()
+const loading = ref(true), warning = ref(''), picker = ref<HTMLInputElement>()
 const index = computed(() => new Map(rows.value.map(r => [r.id,r])))
 function ancestors(id:string|null) {
   const path:Entry[] = []
@@ -25,7 +27,7 @@ const visible = computed(() => rows.value.filter(r => r.parent === current.value
   .sort((a,b) => Number(!!a.file_id)-Number(!!b.file_id) || a.name.localeCompare(b.name,'zh-CN',{numeric:true})))
 const date = new Intl.DateTimeFormat('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
 const size = (n:number) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n/1024).toFixed(1)} KiB` : `${(n/1048576).toFixed(2)} MiB`
-function go(id:string|null) { current.value=id; query.value=''; notice.value='' }
+function go(id:string|null) { current.value=id; query.value='' }
 let generation = 0
 async function refresh() {
   const version = ++generation
@@ -34,7 +36,7 @@ async function refresh() {
     if (version !== generation) return
     rows.value = list
     warning.value = ''
-    if (current.value && !index.value.has(current.value)) { go(null); notice.value='原目录已移除，已返回根目录' }
+    if (current.value && !index.value.has(current.value)) { go(null); notify({ kind:'info', title:'原目录已移除', text:'已返回根目录' }) }
   } catch(e:any) {
     if (version !== generation) return
     if (e.status === 404) rows.value=[]
@@ -63,7 +65,7 @@ const saving=ref(false), issue=ref('')
 const destinations=computed(() => rows.value.filter(r => !r.file_id && !ancestors(r.id).some(p => p.id === target.value?.id)))
 function open(kind:string,row?:Entry) {
   target.value=row; action.value=kind; name.value=row?.name ?? ''; destination.value=current.value
-  issue.value=notice.value=''; dialog.value?.showModal()
+  issue.value=''; dialog.value?.showModal()
 }
 async function confirmAction() {
   if (saving.value) return
@@ -75,7 +77,8 @@ async function confirmAction() {
       const payload=action.value==='移动' ? {parent:destination.value} : {name:name.value}
       await api(`${url}/${row.id}`,action.value==='删除'?'DELETE':'POST',{...payload,updated:row.updated})
     }
-    dialog.value?.close(); query.value=''; notice.value=`${action.value}成功`
+    dialog.value?.close(); query.value=''
+    notify({ kind:'success', title: row ? `${action.value}成功` : '目录已创建', text: row ? (name.value || row.name) : name.value })
     await refresh()
   } catch(e:any) { issue.value=e.message; void refresh() }
   finally { saving.value=false }
@@ -104,7 +107,6 @@ async function confirmAction() {
       <small>{{ visible.length }} 项</small>
     </div>
     <p v-if="warning" role="alert">{{ warning }} <button @click="refresh">重试</button></p>
-    <p v-if="notice" role="status">{{ notice }}</p>
     <p v-if="!visible.length && !warning" class="empty">{{ loading ? '正在同步…' : query ? '本目录没有匹配项' : '目录还是空的。上传第一份资料，或新建目录分类。' }}</p>
     <article v-for="row in visible" :key="row.id">
       <span class="kind" :class="{dir:!row.file_id}">{{ !row.file_id?'目录':row.folder?'整包':'文件' }}</span>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { api, desktop, loadConfig, login, logout, me, restore, serverBase } from './api'
+import { useNotifications } from './notifications'
 
 type Sample = { t: number; cpu: number; memory: number; disk: number; online: number; db_ms: number; requests: number }
 type Snapshot = {
@@ -19,6 +20,7 @@ type Settings = { site_name: string; announcement: string; registration_enabled:
 type Audit = { id: number; actor: string; action: string; detail: Record<string, { from: unknown; to: unknown }>; created_at: string }
 
 const root = ref<HTMLElement>()
+const { pushNotice: notify } = useNotifications()
 const checking = ref(true), busy = ref(false), issue = ref('')
 const name = ref(''), password = ref(''), origin = ref(serverBase)
 const isAdmin = computed(() => me.value?.role === 'admin')
@@ -30,7 +32,7 @@ const loadError = ref(''), fullscreen = ref(false)
 const form = reactive<Settings>({ site_name: '洛讯', announcement: '', registration_enabled: true, max_upload_mb: 512 })
 const saved = reactive<Settings>({ site_name: '洛讯', announcement: '', registration_enabled: true, max_upload_mb: 512 })
 const audit = ref<Audit[]>([])
-const saving = ref(false), saveMsg = ref(''), saveErr = ref('')
+const saving = ref(false), saveErr = ref('')
 const dirty = computed(() => form.site_name !== saved.site_name || form.announcement !== saved.announcement ||
   form.registration_enabled !== saved.registration_enabled || Number(form.max_upload_mb) !== saved.max_upload_mb)
 let alive = true, monitoring = false, ws: WebSocket | undefined
@@ -62,7 +64,7 @@ async function refreshSettings() {
 }
 async function saveSettings() {
   if (saving.value) return
-  saving.value = true; saveMsg.value = ''; saveErr.value = ''
+  saving.value = true; saveErr.value = ''
   try {
     const res = await api<{ settings: Settings; audit: Audit[]; changed: Record<string, unknown> }>('admin/settings', 'PUT', {
       site_name: form.site_name, announcement: form.announcement,
@@ -71,7 +73,9 @@ async function saveSettings() {
     Object.assign(saved, res.settings)
     Object.assign(form, res.settings)
     if (res.audit) audit.value = res.audit
-    saveMsg.value = Object.keys(res.changed || {}).length ? '设置已保存并即时生效' : '没有需要保存的更改'
+    const changed = Object.keys(res.changed || {}).length
+    notify({ kind: changed ? 'success' : 'info', title: changed ? '设置已保存并即时生效' : '没有需要保存的更改',
+      text: changed ? '系统设置已更新并通知在线客户端' : '' })
   } catch (e: any) { saveErr.value = e.message || '保存失败' }
   finally { saving.value = false }
 }
@@ -122,7 +126,7 @@ function stopMonitor() {
   clearTimeout(reconnectTimer); clearInterval(pollTimer); clearInterval(pingTimer)
   if (ws) { const socket = ws; ws = undefined; socket.close() }
   wsState.value = 'offline'; snapshot.value = null; history.value = []
-  loadError.value = ''; saveMsg.value = ''; saveErr.value = ''; saving.value = false; attempt = 0
+  loadError.value = ''; saveErr.value = ''; saving.value = false; attempt = 0
 }
 async function submit() {
   if (busy.value) return
@@ -340,11 +344,10 @@ onUnmounted(() => {
           <div class="panel-head"><h2>系统设置</h2><small>保存后即时生效并通知在线客户端</small></div>
           <form class="settings-form" @submit.prevent="saveSettings">
             <label>站点名称<input v-model="form.site_name" aria-label="站点名称" maxlength="30" required placeholder="例如：洛讯"></label>
-            <label>系统公告<textarea v-model="form.announcement" aria-label="系统公告" maxlength="300" rows="3" placeholder="留空则不显示；最多 300 字，保存后显示在所有工作台底部"></textarea><small class="count">{{ form.announcement.length }} / 300</small></label>
+            <label>系统公告<textarea v-model="form.announcement" aria-label="系统公告" maxlength="300" rows="3" placeholder="留空则不显示；最多 300 字，保存后以右上角提醒显示，可关闭并保留在信箱"></textarea><small class="count">{{ form.announcement.length }} / 300</small></label>
             <label class="switch-row"><input v-model="form.registration_enabled" type="checkbox" aria-label="开放新用户注册"><span><b>开放新用户注册</b><small>关闭后登录页隐藏注册入口，服务端也会拒绝新注册请求</small></span></label>
             <label>上传上限（MiB）<input v-model.number="form.max_upload_mb" type="number" aria-label="上传上限" min="1" max="512" step="1" required><small class="count">允许 1–512，影响新文件/文件夹上传初始化；桌面端封装上限仍为 512 MiB</small></label>
             <p v-if="saveErr" class="save-err" role="alert">{{ saveErr }}</p>
-            <p v-if="saveMsg" class="save-msg" role="status">{{ saveMsg }}</p>
             <div class="settings-actions">
               <button class="ghost" type="button" :disabled="saving || !dirty" @click="refreshSettings">撤销更改</button>
               <button class="primary" type="submit" :disabled="saving">{{ saving ? '保存中…' : '保存设置' }}</button>
@@ -393,7 +396,7 @@ onUnmounted(() => {
 .health-list{margin:0;display:flex;flex-direction:column}.health-list>div{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px dashed #173642;font-size:12.5px}.health-list>div:last-child{border-bottom:0}.health-list dt{color:#789aa4;white-space:nowrap}.health-list dd{margin:0;text-align:right;color:#d4ebef;overflow-wrap:anywhere}.health-list dd small{display:block;color:var(--bad)}.health-list dd.mono{font-family:Consolas,monospace;color:var(--cyan)}.health-note{margin:8px 0 0;font-size:11.5px;color:#5f818b;line-height:1.6}
 .settings-form label{display:block;font-size:12.5px;color:#9dbec7;margin:10px 0}.settings-form input:not([type=checkbox]),.settings-form textarea{display:block;width:100%;margin-top:5px;padding:9px 10px;border-radius:8px;border:1px solid #244956;background:#071923;color:#e9f7f9;font-size:13px;outline:none;resize:vertical}.settings-form input:focus,.settings-form textarea:focus{border-color:var(--cyan);box-shadow:0 0 0 2px #3ee0c422}.settings-form .count{display:block;color:#5f808a;font-size:11px;margin-top:3px;line-height:1.5}
 .switch-row{display:flex!important;align-items:flex-start;gap:9px;padding:10px;border:1px solid #1d414d;border-radius:9px;background:#0a1e28;cursor:pointer}.switch-row input{width:16px;height:16px;margin-top:2px;accent-color:var(--cyan)}.switch-row b{display:block;color:#d7edf1;font-size:13px;font-weight:500}.switch-row small{display:block;color:#6f919b;font-size:11.5px;line-height:1.5;margin-top:2px}
-.save-err{color:#ff96a1;font-size:12.5px;margin:8px 0}.save-msg{color:#4de0bd;font-size:12.5px;margin:8px 0}.settings-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}.admin-console .primary{padding:8px 16px;border-radius:8px;border:0;background:linear-gradient(135deg,#3ee0c4,#3ba8e6);color:#04212a;font-weight:700;cursor:pointer;font-size:13px}.admin-console .primary:disabled{opacity:.55;cursor:default}
+.save-err{color:#ff96a1;font-size:12.5px;margin:8px 0}.settings-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}.admin-console .primary{padding:8px 16px;border-radius:8px;border:0;background:linear-gradient(135deg,#3ee0c4,#3ba8e6);color:#04212a;font-weight:700;cursor:pointer;font-size:13px}.admin-console .primary:disabled{opacity:.55;cursor:default}
 .console-foot{margin-top:16px;color:#4d727d;font-size:11.5px;text-align:center;letter-spacing:.02em}
 @media(max-width:1180px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.console-grid{grid-template-columns:1fr}.side-col{display:grid;grid-template-columns:1fr 1fr;align-items:start}}
 @media(max-width:760px){.admin-console{padding:12px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.kpi{padding:11px}.kpi b{font-size:25px}.kpi-icon{display:none}.chart-row{grid-template-columns:1fr}.side-col{display:flex}.console-head{gap:10px}.head-meta{width:100%;justify-content:flex-start}.audit-item{grid-template-columns:1fr;gap:3px}.gate-card{padding:26px 22px}}

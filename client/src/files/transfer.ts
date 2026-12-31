@@ -1,5 +1,6 @@
 import { onBeforeUnmount, ref } from 'vue'
 import { me, raw, serverBase } from '../api'
+import { pushNotice } from '../notifications'
 
 export interface Transfer {
   folder: boolean
@@ -118,14 +119,17 @@ export function useTransfer(refresh: () => void, space?: string, channel = '') {
     if (library) {
       const row = await json<{name:string}>(library, { file_id: done.file_id, parent: t.parent, name: t.name })
       phase.value = `已共享「${row.name}」`
+      pushNotice({ kind: 'success', title: '资源已上传', text: row.name })
     } else if (t.chat) {
       await json(`conversations/${t.chat}/messages`, {
         client_msg_id: t.client_msg_id, content: t.caption || '', file_id: done.file_id,
       })
       phase.value = '附件已发送'
+      pushNotice({ kind: 'success', title: '附件已发送', text: t.name })
     } else {
       await json('transfers', { file_id: done.file_id, recipient_id: t.recipient })
       phase.value = '已发送，等待接收方复核'
+      pushNotice({ kind: 'success', title: '文件已发送', text: t.name })
     }
     await trace(t, 'sent')
   }
@@ -160,7 +164,10 @@ export function useTransfer(refresh: () => void, space?: string, channel = '') {
           throw Error('下载校验失败，请重新下载')
         }
         saveBlob(blob, t.name)
-        phase.value = library ? '下载内容校验通过，已交给浏览器保存' : '待验证 · 保存后请重新选择该文件复核'
+        if (library) {
+          phase.value = '下载内容校验通过，已交给浏览器保存'
+          pushNotice({ kind: 'success', title: '资源已下载并校验', text: t.name })
+        } else phase.value = '待验证 · 保存后请重新选择该文件复核'
         return
       }
       t.digest = await local.finish(scope, t.key)
@@ -170,6 +177,7 @@ export function useTransfer(refresh: () => void, space?: string, channel = '') {
       if (t.digest && t.digest !== t.sha) throw Error('本地校验失败，请重试')
       await trace(t, 'verified')
       phase.value = '已保存 · SHA-256 校验通过'
+      pushNotice({ kind: 'success', title: '资源已下载并校验', text: t.name })
       return
     }
     phase.value = '提交本地校验结果'
@@ -182,6 +190,7 @@ export function useTransfer(refresh: () => void, space?: string, channel = '') {
     }
     await trace(t, 'verified')
     phase.value = '校验通过 · 三端摘要一致'
+    pushNotice({ kind: 'success', title: '文件已下载并校验', text: t.name })
   }
   async function run(prepare: () => Promise<Task | null>, execute = true): Promise<boolean> {
     if (busy.value) return false

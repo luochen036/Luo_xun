@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import * as Y from 'yjs'
 import { api, connectionLost, me, onEvent } from '../api'
 import { exportDoc, mapSVG, markdownText, renderMarkdown, richDocument, richHTML } from './export'
+import { useNotifications } from '../notifications'
 
 const editors = {
   rich: defineAsyncComponent(() => import('./Rich.vue')),
@@ -13,6 +14,7 @@ const props = defineProps<{space:string; item:{id:string; title:string; kind:key
 const emit = defineEmits<{close:[]}>()
 const url = `spaces/${props.space}/documents/${props.item.id}`
 const connection_id = crypto.randomUUID()
+const { pushNotice: notify } = useNotifications()
 const names = ref<string[]>([]), revision = ref(0), epoch = ref(0), ready = ref(false), dirty = ref(false)
 const saving = ref(false), saveError = ref(''), syncError = ref('')
 const doc = shallowRef(new Y.Doc()), docKey = ref(0)
@@ -140,7 +142,11 @@ function shortcut(e:KeyboardEvent) {
 const exportError = ref(''), exporting = ref(false)
 async function exportNow() {
   exporting.value=true; exportError.value=''
-  try { await exportDoc(props.item.kind, props.item.title, doc.value) }
+  try {
+    await exportDoc(props.item.kind, props.item.title, doc.value)
+    const kind = props.item.kind==='rich'?'Word 文档':props.item.kind==='markdown'?'Markdown 文档':'SVG 图片'
+    notify({ kind:'success', title:'文档已导出', text:`${props.item.title} · ${kind}` })
+  }
   catch(e:any) { exportError.value=`导出失败：${e.message}` }
   finally { exporting.value=false }
 }
@@ -148,6 +154,7 @@ async function removeDoc() {
   if (!confirm(`删除「${props.item.title}」？所有成员将无法访问，历史版本一并删除，无法撤销。`)) return
   try {
     await api(url,'DELETE')
+    notify({ kind:'success', title:'文档已删除', text:props.item.title })
     emit('close')
   } catch(e:any) { saveError.value=e.message }
 }
@@ -220,6 +227,7 @@ async function restoreVersion(v:Version) {
     previewDialog.value?.close()
     historyDialog.value?.close()
     await loadEpoch(res.epoch)
+    notify({ kind:'success', title:'文档已恢复', text:`已恢复到 R${v.revision}` })
   } catch(e:any) { historyError.value=`恢复失败：${e.message}` }
   finally { vBusy.value=false }
 }

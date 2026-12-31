@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import { api, me, onEvent } from './api'
 import Library from './Library.vue'
 import { advance, type Operation, type Revision, type Sheet } from './collab/sheet'
+import { useNotifications } from './notifications'
 
 type Person = { id: number; username: string; pending?: boolean }
 const Studio = defineAsyncComponent(() => import('./docs/Studio.vue'))
@@ -18,12 +19,14 @@ const spaceId = ref(''), space = computed(() => directory.value.spaces.find(s =>
 const owner = computed(() => space.value?.owner_id === me.value?.id)
 const sheet = shallowRef<Sheet>(), people = ref<Person[]>([]), author = ref('')
 const selectedSheet = computed(() => space.value?.sheets.find(s => s.id === sheet.value?.id))
+const { pushNotice: notify } = useNotifications()
 function removeSheet(item: SheetEntry) {
   if (!confirm(`永久删除「${item.title}」及全部历史版本？所有成员的未保存修改也会丢失。`)) return
   void action(async () => {
     await api(`sheets/${item.id}`, 'DELETE')
     if (sheet.value?.id === item.id) leave()
     await list()
+    notify({ kind: 'success', title: '表格已删除', text: item.title })
   })
 }
 const error = ref(''), offline = ref(false), busy = ref(false), saving = ref(false)
@@ -45,6 +48,7 @@ function createDoc() {
     docTitle.value=defaultTitle()
     if (id===spaceId.value) opened.value=doc
     await list()
+    notify({ kind: 'success', title: '文档已创建', text: title })
   })
 }
 function removeDoc(doc: Doc) {
@@ -53,6 +57,7 @@ function removeDoc(doc: Doc) {
     await api(`spaces/${spaceId.value}/documents/${doc.id}`, 'DELETE')
     if (opened.value?.id === doc.id) opened.value = undefined
     await list()
+    notify({ kind: 'success', title: '文档已删除', text: doc.title })
   })
 }
 const library = ref<InstanceType<typeof Library>>()
@@ -98,9 +103,13 @@ async function action(work: () => Promise<void>) {
 }
 async function list(preferred?: string) {
   const id = ++ticket
+  const knownInvites = new Set(directory.value.invites.map(invite => invite.id))
   const result = await api<Directory>('spaces')
   if (id !== ticket || !alive) return
   directory.value = result
+  for (const invite of result.invites) {
+    if (!knownInvites.has(invite.id)) notify({ id: `space-invite:${invite.id}`, kind: 'invite', title: '新的协作邀请', text: `${invite.owner} 邀请你加入协作空间「${invite.name}」` })
+  }
   if (sheet.value && space.value && !selectedSheet.value) {
     closeHistory()
     leave()
@@ -120,22 +129,31 @@ async function list(preferred?: string) {
 function createSpace() {
   if (library.value?.canLeave() === false) return
   void action(async () => {
+    const label = name.value
     const created = await api<{ id: string }>('spaces', 'POST', { name: name.value })
     name.value = ''
     await list(created.id)
+    notify({ kind: 'success', title: '协作空间已创建', text: label })
   })
 }
-function membership(path: string, method = 'POST', select?: string) {
+function membership(path: string, method = 'POST', select?: string, done = '') {
   if (select && library.value?.canLeave() === false) return
   void action(async () => {
     await api(`spaces/${path}`, method, { username: username.value })
     username.value = ''
     await list(select)
+    if (done) notify({ kind: 'success', title: done })
   })
+}
+function inviteMember() {
+  membership(`${spaceId.value}/members`, 'POST', undefined, '邀请已发送')
+}
+function acceptInvite(invite: Directory['invites'][number]) {
+  membership(`${invite.id}/accept`, 'POST', invite.id, `已加入协作空间「${invite.name}」`)
 }
 function remove(member: Person) {
   if (confirm(`确定${member.pending ? '撤销邀请' : '移除成员'}「${member.username}」？`)) {
-    membership(`${spaceId.value}/members/${member.id}`, 'DELETE')
+    membership(`${spaceId.value}/members/${member.id}`, 'DELETE', undefined, member.pending ? '邀请已撤销' : `已移除成员「${member.username}」`)
   }
 }
 async function open(id: string) {
@@ -153,10 +171,12 @@ async function open(id: string) {
 }
 function createSheet() {
   void action(async () => {
+    const label = title.value
     const made = await api<{ id: string }>(`spaces/${spaceId.value}/sheets`, 'POST', { title: title.value })
     title.value = ''
     await list()
     await open(made.id)
+    notify({ kind: 'success', title: '表格已创建', text: label })
   })
 }
 function presence(data: Participants) {
@@ -335,6 +355,7 @@ async function restoreVersion(rev: { revision: number }) {
     await api(`sheets/${sheet.value.id}/restore`, 'POST', { revision: rev.revision })
     closeHistory()
     void sync()
+    notify({ kind: 'success', title: '表格历史版本已恢复', text: `${sheet.value.title} · R${rev.revision}` })
   } catch (e) { vError.value = describe(e) }
   finally { vBusy.value = false }
 }
@@ -382,7 +403,7 @@ onUnmounted(() => {
         </form>
         <section v-for="invite in directory.invites" :key="invite.id" class="invite">
           <strong>{{ invite.name }}</strong><p>{{ invite.owner }} 邀请你协作</p>
-          <button :disabled="busy" @click="membership(`${invite.id}/accept`, 'POST', invite.id)">接受邀请</button>
+          <button :disabled="busy" @click="acceptInvite(invite)">接受邀请</button>
         </section>
         <nav aria-label="我的空间">
           <button v-for="(s,i) in directory.spaces" :key="s.id" :aria-current="s.id === spaceId" :disabled="busy" @click="switchSpace(s.id)">
@@ -431,7 +452,7 @@ onUnmounted(() => {
         </div>
         </template>
         <h3>空间成员</h3>
-        <form v-if="owner" @submit.prevent="membership(`${spaceId}/members`)">
+        <form v-if="owner" @submit.prevent="inviteMember">
           <input v-model.trim="username" aria-label="邀请用户名" placeholder="输入已注册用户名" maxlength="150" required>
           <button :disabled="busy || !username">发送邀请</button>
         </form>

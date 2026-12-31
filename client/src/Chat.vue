@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { api, me, onEvent, raw, type PresenceStatus } from './api'
 import { desktop, useTransfer, webLimit, type ChatTarget, type Download, type Transfer } from './files/transfer'
+import { useNotifications } from './notifications'
 
 type Person = { id: number; username: string; status?: PresenceStatus; text?: string }
 type Invite = { id: number; from_user: Person; to_user: Person }
@@ -16,6 +17,7 @@ const selected = ref(0), chat = computed(() => chats.value.find(c => c.id === se
 const peer = computed(() => chat.value?.type === 'direct' ? chat.value.members.find(u => u.id !== me.value?.id) : undefined)
 const inbox = computed(() => requests.value.filter(r => r.to_user.id === me.value?.id))
 const contacts = ref(false), filter = ref(''), warning = ref(''), loading = ref(true)
+const { pushNotice: notify } = useNotifications()
 const stream = ref<HTMLElement>(), editor = ref<HTMLTextAreaElement>()
 const drafts = reactive<Record<number, string>>({}), pending = ref<Pending[]>([])
 const logs = reactive<Record<number, Message[]>>({})
@@ -58,9 +60,22 @@ function download() {
 let generation = 0
 async function refresh() {
   const version = ++generation
+  const first = loading.value
+  const knownRooms = new Set(chats.value.map(room => room.id))
+  const knownInvites = new Set(requests.value.filter(request => request.to_user.id === me.value?.id).map(request => request.id))
   try {
     const [rooms, people, invites] = await Promise.all([api<Chat[]>('conversations'), api<Person[]>('friends'), api<Invite[]>('friends/requests')])
     if (version !== generation) return
+    for (const request of invites) {
+      if (request.to_user.id === me.value?.id && !knownInvites.has(request.id)) {
+        notify({ id: `friend-request:${request.id}`, kind: 'invite', title: '新的好友申请', text: `${request.from_user.username} 请求添加你为好友` })
+      }
+    }
+    for (const room of rooms) {
+      if (!first && !knownRooms.has(room.id) && room.type === 'group' && room.owner_id !== me.value?.id) {
+        notify({ id: `conversation:${room.id}`, kind: 'invite', title: '新的群聊', text: `你已被邀请加入群聊「${room.name}」` })
+      }
+    }
     for (const room of rooms) {
       room.latest_seq = Math.max(room.latest_seq, chats.value.find(c => c.id === room.id)?.latest_seq ?? 0)
     }
@@ -115,11 +130,25 @@ async function bottom() {
 function confirmed(m: Message) {
   if (m.sender_id === me.value?.id) pending.value = pending.value.filter(p => p.client_msg_id !== m.client_msg_id)
 }
+function notifyMessage(m: Message, room: Chat) {
+  if (m.sender_id === me.value?.id) return
+  const sender = room.members.find(user => user.id === m.sender_id)?.username ?? `用户 ${m.sender_id}`
+  const body = m.attachment
+    ? m.attachment.image ? '[图片]' : m.attachment.folder ? `[文件夹] ${m.attachment.name}` : `[文件] ${m.attachment.name}`
+    : m.content
+  const preview = m.attachment && m.content ? `${body} · ${m.content}` : body
+  notify({
+    id: `message:${m.id}`, kind: 'message',
+    title: room.type === 'group' ? `${room.name} · ${sender} 发来新消息` : `${sender} 发来新消息`,
+    text: preview.slice(0, 200),
+  })
+}
 function receive(m: Message) {
   confirmed(m)
   const room = chats.value.find(c => c.id === m.conversation_id)
   if (!room) { refresh(); return }
   room.latest_seq = Math.max(room.latest_seq, m.seq)
+  notifyMessage(m, room)
   if (selected.value !== room.id || m.seq <= last(room.id)) return
   if (!logs[room.id] || m.seq !== last(room.id) + 1) { pull(room.id); return }
   const el = stream.value
@@ -349,23 +378,28 @@ function search() {
     searched.value = true
   })
 }
-function invite(id: number) {
+function invite(person: Person) {
   act(async () => {
-    await api('friends/requests', 'POST', { to_user_id: id })
+    await api('friends/requests', 'POST', { to_user_id: person.id })
+    notify({ kind: 'success', title: '好友申请已发送', text: `已向 ${person.username} 发送好友申请` })
     await refresh()
   })
 }
 function reply(id: number, action: string) {
   act(async () => {
     await api(`friends/requests/${id}/${action}`, 'POST')
+    const done = action === 'accept' ? '已同意好友申请' : action === 'reject' ? '已拒绝好友申请' : '已撤回好友申请'
+    notify({ kind: 'success', title: done })
     await refresh()
   })
 }
 function start(friend?: Person) {
   act(async () => {
-    const url = !friend && mode.value === '群成员' ? `conversations/${selected.value}/members` : 'conversations'
+    const adding = !friend && mode.value === '群成员'
+    const url = adding ? `conversations/${selected.value}/members` : 'conversations'
     const body = friend ? { type: 'direct', member_ids: [friend.id] } : { type: 'group', name: groupName.value, member_ids: chosen.value }
     const room = await api<Chat>(url, 'POST', body)
+    if (!friend) notify({ kind: 'success', title: adding ? '群成员已添加' : '群聊已创建', text: adding ? `已更新群聊「${room.name}」` : `群聊「${room.name}」已创建` })
     generation++
     chats.value = [room, ...chats.value.filter(c => c.id !== room.id)]
     modal.value?.close()
@@ -502,7 +536,7 @@ function start(friend?: Person) {
           <small v-if="friends.some(f => f.id === p.id)">已是好友</small>
           <small v-else-if="inbox.some(r => r.from_user.id === p.id)">请在通讯录回应</small>
           <small v-else-if="requests.some(r => r.to_user.id === p.id)">已申请</small>
-          <button v-else :disabled="busy" @click="invite(p.id)">发送申请</button>
+          <button v-else :disabled="busy" @click="invite(p)">发送申请</button>
         </div>
       </template>
       <template v-else>

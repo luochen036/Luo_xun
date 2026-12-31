@@ -9,8 +9,19 @@ def click(page, text):
     page.get_by_text(text, exact=True).first.click()
 
 
+def auto_close_notices(page):
+    page.add_init_script("""
+      document.addEventListener('DOMContentLoaded', () => {
+        const close = () => document.querySelector('.notice-pop .notice-close')?.click();
+        new MutationObserver(close).observe(document.documentElement, { childList: true, subtree: true });
+        close();
+      });
+    """)
+
+
 def register(browser, name, password):
     page = browser.new_page(viewport={'width':1280,'height':900})
+    auto_close_notices(page)
     page.set_default_timeout(10000)
     page.goto(ORIGIN)
     click(page, '没有账号？创建一个')
@@ -67,6 +78,7 @@ def run(browser):
     print('disconnect offline realtime OK')
 
     b = browser.new_page(viewport={'width':1280,'height':900})
+    auto_close_notices(b)
     b.set_default_timeout(10000)
     b.on('pageerror', lambda e: errors.append(str(e)))
     b.goto(ORIGIN)
