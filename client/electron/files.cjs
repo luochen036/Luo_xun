@@ -42,6 +42,12 @@ module.exports = function register(window) {
         const id = randomUUID()
         if (op !== 'save') {
           const library = scope.includes('|space:')
+          const [chat, content, clientMsgId] = args
+          if (chat !== undefined) {
+            check(Number.isSafeInteger(chat) && chat > 0, '附件消息参数无效')
+            check(typeof content === 'string' && content.length <= 4000, '附件说明过长')
+            check(typeof clientMsgId === 'string' && /^[a-f\d-]{36}$/i.test(clientMsgId), '附件消息标识无效')
+          }
           if (library) check(key === null || uuid(key))
           else check(Number.isSafeInteger(key) && key > 0)
           const folder = op === 'pickFolder'
@@ -52,7 +58,9 @@ module.exports = function register(window) {
           const size = folder ? await pack(source, file) : (await fs.lstat(file)).size
           check(bytes(size), '桌面端单个文件不能超过 512 MiB')
           try {
-            task = { key: id, file, folder, name: path.basename(source), size, ...(library ? { parent: key } : { recipient: key }), offset: 0, sha: await hash(file, size) }
+            task = { key: id, file, folder, name: path.basename(source), size, ...(library ? { parent: key } : { recipient: key }),
+              ...(chat !== undefined ? { chat, caption: content, client_msg_id: clientMsgId } : {}),
+              offset: 0, sha: await hash(file, size) }
             await persist()
           } catch (err) {
             if (folder) await fs.rm(file, { force: true })

@@ -100,17 +100,17 @@ def run(browser):
         expect(page.locator('.library article')).to_have_count(0)
     print('library upload, rename, move, download, delete and live visibility OK')
     for page in [a,b]:
-        click(page,'文件')
+        page.locator('.rail button', has_text='文件').click()
     for source,target,name in [(a,b,names[1]),(b,a,names[0])]:
         source.get_by_label('接收人').select_option(label=name)
-        source.locator('input[type=file]').first.set_input_files({'name':'sample.txt','mimeType':'text/plain','buffer':b'luoxun test'})
+        source.locator('.files input[type=file]').first.set_input_files({'name':'sample.txt','mimeType':'text/plain','buffer':b'luoxun test'})
         click(target,'收到的文件')
         with target.expect_download() as pending:
-            click(target,'下载')
+            target.locator('.files article button', has_text='下载').first.click()
         path=pending.value.path()
         assert path.read_bytes()==b'luoxun test'
         with target.expect_file_chooser() as chooser:
-            click(target,'选取已保存文件复核')
+            target.locator('.files article button', has_text='选取已保存文件复核').first.click()
         chooser.value.set_files(path)
         target.locator('.files .completed').first.wait_for()
     print('two-way browser saves and verification OK')

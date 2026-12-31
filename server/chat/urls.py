@@ -10,4 +10,6 @@ urlpatterns = [
     path('conversations', views.conversations),
     path('conversations/<int:pk>/members', views.members),
     path('conversations/<int:pk>/messages', views.messages),
+    path('messages/<int:pk>/attachment', views.message_attachment),
+    path('messages/<int:pk>/transfer', views.attachment_transfer),
 ]

@@ -5,12 +5,16 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import api_view
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from config.events import notify
 from accounts.presence import effective
+from files.models import FileObject, Transfer, TransferEvent
+from files.views import stream_file, transfer_data
 from .models import Conversation, FriendRequest, Friendship, Message
+
+ATTACHMENT_FOLDER = 'application/vnd.luoxun.folder-v1'
 
 
 class Invitation(serializers.Serializer):
@@ -29,12 +33,13 @@ class NewChat(Members):
 
 class Text(serializers.Serializer):
     client_msg_id = serializers.UUIDField()
-    content = serializers.CharField(max_length=4000, trim_whitespace=False)
+    content = serializers.CharField(max_length=4000, trim_whitespace=False, required=False, allow_blank=True, default='')
+    file_id = serializers.UUIDField(required=False)
 
-    def validate_content(self, value):
-        if not value.strip() or not isinstance(self.initial_data['content'], str):
-            raise ValidationError('请输入有效文本')
-        return value
+    def validate(self, attrs):
+        if not attrs.get('content', '').strip() and not attrs.get('file_id'):
+            raise ValidationError('请输入有效文本或选择附件')
+        return attrs
 
 
 class Cursor(serializers.Serializer):
@@ -169,10 +174,19 @@ def members(request, pk):
     return Response(result)
 
 
+def attachment(file):
+    if not file:
+        return None
+    folder = file.mime == ATTACHMENT_FOLDER
+    return {'name': file.name, 'size': file.size, 'mime': file.mime, 'folder': folder,
+            'image': not folder and file.mime.startswith('image/'), 'server_sha256': file.server_sha256}
+
+
 def serialize(msg):
     return {'id': msg.pk, 'conversation_id': msg.conversation_id, 'seq': msg.seq,
             'sender_id': msg.sender_id, 'client_msg_id': str(msg.client_msg_id),
-            'content': msg.content, 'created_at': msg.created_at.isoformat()}
+            'content': msg.content, 'attachment': attachment(msg.file),
+            'created_at': msg.created_at.isoformat()}
 
 
 @api_view(['GET', 'POST'])
@@ -182,7 +196,7 @@ def messages(request, pk):
     chat = get_object_or_404(request.user.chats, pk=pk)
     params = validated(Cursor, request.query_params)
     limit = params['limit']
-    rows = chat.message_set.all()
+    rows = chat.message_set.select_related('file')
     if 'after_seq' in params:
         if 'before_seq' in params:
             raise ValidationError('每次只能指定一个方向')
@@ -196,22 +210,67 @@ def messages(request, pk):
                      'next_cursor': page[limit - 1].seq if len(page) > limit else None})
 
 
+def visible_message(request, pk):
+    return get_object_or_404(Message.objects.select_related('file'), pk=pk, conversation__members=request.user)
+
+
+@api_view(['GET'])
+def message_attachment(request, pk):
+    message = visible_message(request, pk)
+    if not message.file_id:
+        raise NotFound('消息没有附件')
+    file = message.file
+    if file.state != 'ready':
+        return Response({'detail': '附件尚未就绪'}, status=409)
+    inline = file.mime != ATTACHMENT_FOLDER and file.mime.startswith('image/')
+    return stream_file(request, file, file.name, None, inline=inline)
+
+
+@api_view(['GET'])
+@transaction.atomic
+def attachment_transfer(request, pk):
+    message = visible_message(request, pk)
+    if not message.file_id:
+        raise NotFound('消息没有附件')
+    if message.file.state != 'ready':
+        return Response({'detail': '附件尚未就绪'}, status=409)
+    if message.sender_id == request.user.pk:
+        return Response({'detail': '发送者无需生成下载任务'}, status=400)
+    item, created = Transfer.objects.get_or_create(file=message.file, recipient=request.user)
+    if created:
+        TransferEvent.objects.create(transfer=item, actor=message.sender, event_type='created')
+    return Response(transfer_data(item))
+
+
 @transaction.atomic
 def send(me, pk, data):
     chat = get_object_or_404(Conversation.objects.select_for_update(), pk=pk)
     recipients = list(chat.members.values_list('pk', flat=True))
     if me.pk not in recipients:
         raise PermissionDenied('无权向该会话发送消息')
+    file = None
+    if data.get('file_id'):
+        file = FileObject.objects.filter(pk=data['file_id'], owner=me, state='ready').first()
+        if not file:
+            raise ValidationError('附件尚未上传完成或不属于当前账号')
+    content = data.get('content', '')
     # Only advance the sequence for a fresh insert. The sender key spans conversations.
     msg, created = Message.objects.get_or_create(
         sender=me, client_msg_id=data['client_msg_id'],
-        defaults={'conversation': chat, 'seq': chat.next_seq + 1, 'content': data['content']},
+        defaults={'conversation': chat, 'seq': chat.next_seq + 1, 'content': content, 'file': file},
     )
-    if msg.conversation_id != pk or msg.content != data['content']:
+    if msg.conversation_id != pk or msg.content != content or msg.file_id != (file.pk if file else None):
         return Response({'detail': '消息标识已用于其他内容'}, status=409)
     result = serialize(msg)
     if created:
         chat.next_seq = msg.seq
         chat.save(update_fields=['next_seq'])
+        if file:
+            for recipient in recipients:
+                if recipient == me.pk:
+                    continue
+                transfer, made = Transfer.objects.get_or_create(file=file, recipient_id=recipient)
+                if made:
+                    TransferEvent.objects.create(transfer=transfer, actor=me, event_type='created')
         notify(recipients, 'message.created', result)
     return Response(result, status=201 if created else 200)

@@ -292,7 +292,7 @@ def content(request, file_id):
     return stream_file(request, item.file, item.file.name, item)
 
 
-def stream_file(request, file, name, item=None):
+def stream_file(request, file, name, item=None, inline=False):
     etag = f'"{file.server_sha256}"'
     header = request.headers.get('Range') if request.headers.get('If-Range', etag) == etag else None
     bounds = byte_range(header, file.size) if header is not None else (0, file.size - 1)
@@ -318,7 +318,7 @@ def stream_file(request, file, name, item=None):
     response['Accept-Ranges'] = 'bytes'
     response['Content-Length'] = length
     response['ETag'] = etag
-    response['Content-Disposition'] = content_disposition_header(True, name)
+    response['Content-Disposition'] = content_disposition_header(not inline, name)
     response['Cache-Control'] = 'private, no-store, no-transform'
     if header:
         response['Content-Range'] = f'bytes {start}-{end}/{file.size}'

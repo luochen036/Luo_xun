@@ -51,6 +51,7 @@ class Message(models.Model):
     sender = models.ForeignKey(User, models.PROTECT)
     client_msg_id = models.UUIDField()
     content = models.TextField()
+    file = models.ForeignKey('files.FileObject', null=True, blank=True, on_delete=models.PROTECT, related_name='chat_messages')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

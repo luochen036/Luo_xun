@@ -13,16 +13,17 @@ interface Upload {
 }
 interface Task {
   parent?: string | null
-  folder?: boolean
+  folder?: boolean; chat?: number; caption?: string; client_msg_id?: string; memory?: boolean
   key: string; name: string; sha: string; size: number; offset: number; disconnected?: string
   recipient?: number; upload?: string; file?: File
   transfer?: string; object?: string; saved?: boolean; digest?: string
 }
 export type Download = Pick<Transfer, 'id' | 'file_id' | 'name' | 'size' | 'server_sha256' | 'folder'>
+export type ChatTarget = { chat: number; content: string; client_msg_id: string }
 type Local = {
   restore(scope: string): Promise<Task | null>
-  pick(scope: string, recipient: number | string | null): Promise<Task | null>
-  pickFolder(scope: string, recipient: number | string | null): Promise<Task | null>
+  pick(scope: string, recipient: number | string | null, chat?: number, content?: string, clientMsgId?: string): Promise<Task | null>
+  pickFolder(scope: string, recipient: number | string | null, chat?: number, content?: string, clientMsgId?: string): Promise<Task | null>
   save(scope: string, item: Download): Promise<Task | null>
   resume(scope: string, key: string): Promise<Task>
   read(scope: string, key: string, offset: number, size: number): Promise<Uint8Array<ArrayBuffer>>
@@ -38,7 +39,7 @@ const block = 4 * 1024 ** 2
 export const webLimit = 20 * 1024 ** 2
 
 async function hash(blob: Blob) {
-  if (blob.size > webLimit) throw Error('网页端仅支持 20 MiB 以内的文件')
+  if (blob.size > webLimit) throw Error('即时传输仅支持 20 MiB 以内的文件')
   if (!crypto.subtle) throw Error('请通过 HTTPS 访问，或使用桌面端进行 SHA-256 校验')
   const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
@@ -51,10 +52,10 @@ export function saveBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000)
 }
 
-export function useTransfer(refresh: () => void, space?: string) {
+export function useTransfer(refresh: () => void, space?: string, channel = '') {
   const owner = me.value!.id
   const account = `${serverBase}|${owner}`
-  const scope = space ? `${account}|space:${space}` : account
+  const scope = space ? `${account}|space:${space}` : channel ? `${account}|${channel}` : account
   const library = space ? `spaces/${space}/resources` : ''
   const task = ref<Task | null>(null)
   const busy = ref(false), retry = ref(false), phase = ref(''), error = ref('')
@@ -66,7 +67,7 @@ export function useTransfer(refresh: () => void, space?: string) {
     if (session.signal.aborted || me.value?.id !== owner || account !== `${serverBase}|${owner}`) throw Error('登录状态已变更')
   }
   function trace(t: Task, event: string, chunk = 0, index = 0, offset = t.offset) {
-    if (local) return local.checkpoint(scope, t.key, event, t.upload || '', offset, chunk, index)
+    if (local && !t.memory) return local.checkpoint(scope, t.key, event, t.upload || '', offset, chunk, index)
     records.push(JSON.stringify({ time: new Date(), event, upload: t.upload, transfer: t.transfer, size: t.size, offset, chunk, index }))
   }
   function exportLog() {
@@ -103,7 +104,7 @@ export function useTransfer(refresh: () => void, space?: string) {
       const offset = index * n, end = Math.min(offset + n, t.size)
       if (!Number.isSafeInteger(index) || index < 0 || offset >= end) throw Error('分块索引异常')
       phase.value = `正在上传 · 第 ${index + 1} 块`
-      const body = local ? await local.read(scope, t.key, offset, end - offset) : t.file!.slice(offset, end)
+      const body = local && !t.memory ? await local.read(scope, t.key, offset, end - offset) : t.file!.slice(offset, end)
       await trace(t, 'request', end - offset, index, offset)
       const response = await request(`files/uploads/${t.upload}/chunks/${index}`, {
         method: 'PUT', body, headers: { 'Content-Type': 'application/octet-stream', 'Content-Range': `bytes ${offset}-${end - 1}/${t.size}` },
@@ -117,6 +118,11 @@ export function useTransfer(refresh: () => void, space?: string) {
     if (library) {
       const row = await json<{name:string}>(library, { file_id: done.file_id, parent: t.parent, name: t.name })
       phase.value = `已共享「${row.name}」`
+    } else if (t.chat) {
+      await json(`conversations/${t.chat}/messages`, {
+        client_msg_id: t.client_msg_id, content: t.caption || '', file_id: done.file_id,
+      })
+      phase.value = '附件已发送'
     } else {
       await json('transfers', { file_id: done.file_id, recipient_id: t.recipient })
       phase.value = '已发送，等待接收方复核'
@@ -177,23 +183,27 @@ export function useTransfer(refresh: () => void, space?: string) {
     await trace(t, 'verified')
     phase.value = '校验通过 · 三端摘要一致'
   }
-  async function run(prepare: () => Promise<Task | null>, execute = true) {
-    if (busy.value) return
+  async function run(prepare: () => Promise<Task | null>, execute = true): Promise<boolean> {
+    if (busy.value) return false
     busy.value = true
     retry.value = false
     phase.value = error.value = ''
     try {
       task.value = await prepare()
       const t = task.value
-      if (!t) return
-      if (!execute) { phase.value = '上次任务尚未结束，请继续'; return }
+      if (!t) {
+        if (execute) phase.value = ''
+        return false
+      }
+      if (!execute) { phase.value = '上次任务尚未结束，请继续'; return false }
       active()
       if (t.transfer) {
         await download(t)
       } else await upload(t)
-      await local?.remove(scope, t.key)
+      if (local && !t.memory) await local.remove(scope, t.key)
       task.value = null
       chunks.length = 0
+      return true
     } catch (e) {
       const t = task.value
       retry.value = !!t && (e instanceof TypeError || (e instanceof DOMException && ['TimeoutError','AbortError'].includes(e.name)))
@@ -203,26 +213,41 @@ export function useTransfer(refresh: () => void, space?: string) {
         t.disconnected = new Date().toISOString()
         try { await trace(t, 'interrupt') } catch { error.value = '未能保存中断记录，请检查磁盘' }
       }
+      return false
     } finally {
       busy.value = false
       if (!session.signal.aborted) refresh()
     }
   }
-  function send(recipient: number | string | null, file?: File, folder = false) {
+  function send(recipient: number | string | null, file?: File, folder = false, chat?: ChatTarget) {
     return run(async () => {
+      const pickTarget = chat ? chat.chat : recipient
       if (local && folder) {
         phase.value = '选择文件夹并生成传输快照'
-        return local.pickFolder(scope, recipient)
+        return local.pickFolder(scope, pickTarget, chat?.chat, chat?.content, chat?.client_msg_id)
       }
       phase.value = '选择文件并计算摘要'
-      if (local) return local.pick(scope, recipient)
+      if (local) return local.pick(scope, pickTarget, chat?.chat, chat?.content, chat?.client_msg_id)
       const sha = await hash(file!)
       if (task.value) {
         if (sha !== task.value.sha || file!.size !== task.value.size) throw Error('不是原始文件，不能续传')
         return { ...task.value, file }
       }
-      const target = typeof recipient === 'number' ? { recipient } : { parent: recipient }
-      return { key: '', name: file!.name, size: file!.size, sha, offset: 0, ...target, file }
+      const target = typeof pickTarget === 'number' ? { recipient: pickTarget } : { parent: pickTarget }
+      return { key: '', name: file!.name, size: file!.size, sha, offset: 0, ...target, file,
+        ...(chat ? { chat: chat.chat, caption: chat.content, client_msg_id: chat.client_msg_id } : {}) }
+    })
+  }
+  function sendImage(chat: number, content: string, file: File, clientMsgId: string) {
+    if (task.value) {
+      error.value = '请先继续或移除当前传输任务'
+      return Promise.resolve(false)
+    }
+    return run(async () => {
+      phase.value = '读取图片并计算摘要'
+      const sha = await hash(file)
+      return { key: '', name: file.name, size: file.size, sha, offset: 0, file, memory: true,
+        chat, caption: content, client_msg_id: clientMsgId }
     })
   }
   function receive(item: Download, file?: File) {
@@ -236,16 +261,17 @@ export function useTransfer(refresh: () => void, space?: string) {
   function resume() {
     return run(async () => {
       phase.value = '核对本地文件'
+      if (task.value?.memory) return task.value
       return local ? local.resume(scope, task.value!.key) : task.value
     })
   }
   function discard() {
     return run(async () => {
-      await local?.remove(scope, task.value!.key)
+      if (!task.value?.memory) await local?.remove(scope, task.value!.key)
       chunks.length = 0
       return null
     })
   }
   if (local) void run(() => local.restore(scope), false)
-  return { task, busy, error, phase, retry, send, receive, resume, discard, exportLog }
+  return { task, busy, error, phase, retry, send, sendImage, receive, resume, discard, exportLog }
 }

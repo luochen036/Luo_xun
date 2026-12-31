@@ -1,4 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Barrier
 from unittest.mock import patch
 from uuid import uuid4
@@ -8,6 +11,7 @@ from django.db import connections
 from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from rest_framework.test import APIClient
 
+from files.models import Transfer
 from .models import Conversation, Message
 
 
@@ -85,6 +89,76 @@ class ChatTests(TestCase):
         self.post(base + 'members', 200, member_ids=[self.d.pk])
         self.client.force_authenticate(self.d)
         self.assertEqual(self.client.get(API + path + '?after_seq=0').data['items'][0], first)
+
+
+class AttachmentMessageTests(TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.enterContext(self.settings(MEDIA_ROOT=Path(directory.name)))
+        self.a, self.b, self.c, self.d = [User.objects.create(username=n) for n in 'abcd']
+        self.chat = Conversation.objects.create(type='group', owner=self.a, name='附件')
+        self.chat.members.add(self.a, self.b, self.c)
+        self.client = APIClient()
+        self.client.force_authenticate(self.a)
+
+    def upload(self, content, name='照片.png', mime='image/png'):
+        started = self.client.post(API + 'files/uploads', {'name': name, 'size': len(content), 'mime': mime}, format='json')
+        self.assertEqual(started.status_code, 201, started.data)
+        upload_id = started.data['upload_id']
+        put = self.client.put(API + f'files/uploads/{upload_id}/chunks/0', content,
+                              content_type='application/octet-stream',
+                              HTTP_CONTENT_RANGE=f'bytes 0-{len(content) - 1}/{len(content)}')
+        self.assertEqual(put.status_code, 200, put.data)
+        done = self.client.post(API + f'files/uploads/{upload_id}/complete',
+                                {'sha256': sha256(content).hexdigest()}, format='json')
+        self.assertEqual(done.status_code, 200, done.data)
+        return started.data['file_id']
+
+    def test_attachment_history_preview_download_and_permissions(self):
+        image = b'\x89PNG\r\n\x1a\n' + b'attachment-test'
+        file_id = self.upload(image)
+        path = API + f'conversations/{self.chat.pk}/messages'
+        token = str(uuid4())
+        body = {'client_msg_id': token, 'file_id': file_id, 'content': '实验照片'}
+
+        first = self.client.post(path, body, format='json')
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertTrue(first.data['attachment']['image'])
+        self.assertEqual(first.data['attachment']['name'], '照片.png')
+        self.assertEqual(self.client.post(path, body, format='json').data, first.data)
+        self.assertEqual(self.client.post(path, {**body, 'content': '改过的说明'}, format='json').status_code, 409)
+        self.assertEqual(Transfer.objects.filter(file_id=file_id).count(), 2)
+        self.assertEqual(self.client.post(path, {'client_msg_id': str(uuid4()), 'content': '   '}, format='json').status_code, 400)
+
+        message_id = first.data['id']
+        self.client.force_authenticate(self.b)
+        history = self.client.get(path).data['items']
+        self.assertEqual(history[0]['attachment']['mime'], 'image/png')
+        preview = self.client.get(API + f'messages/{message_id}/attachment')
+        self.assertEqual(preview.status_code, 200)
+        self.assertIn('inline', preview['Content-Disposition'])
+        self.assertEqual(b''.join(preview.streaming_content), image)
+        transfer = self.client.get(API + f'messages/{message_id}/transfer')
+        self.assertEqual(transfer.status_code, 200, transfer.data)
+        self.assertEqual(transfer.data['recipient_id'], self.b.pk)
+        downloaded = self.client.get(API + f'files/{file_id}/content')
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertEqual(b''.join(downloaded.streaming_content), image)
+
+        self.client.force_authenticate(self.d)
+        self.assertEqual(self.client.get(path).status_code, 404)
+        self.assertEqual(self.client.get(API + f'messages/{message_id}/attachment').status_code, 404)
+        self.assertEqual(self.client.get(API + f'messages/{message_id}/transfer').status_code, 404)
+
+        self.chat.members.add(self.d)
+        self.assertEqual(self.client.get(API + f'messages/{message_id}/attachment').status_code, 200)
+        self.assertEqual(self.client.get(API + f'messages/{message_id}/transfer').status_code, 200)
+        self.assertEqual(Transfer.objects.filter(file_id=file_id).count(), 3)
+
+        self.client.force_authenticate(self.a)
+        self.assertEqual(self.client.get(API + f'messages/{message_id}/transfer').status_code, 400)
+        self.assertEqual(self.client.get(API + f'messages/{message_id}/attachment').status_code, 200)
 
 
 class ParallelSendTests(TransactionTestCase):
