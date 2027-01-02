@@ -69,7 +69,7 @@ function font(e: Event, size = false) {
       </div>
       <div>
         <button v-for="[mark,label,icon] in marks" :key="mark" :class="mark" :aria-label="label" :title="label" :aria-pressed="editor.isActive(mark)" @mousedown.prevent @click="editor.chain().focus().toggleMark(mark).run()">{{ icon }}</button>
-        <label class="color" title="文字颜色" :style="{borderBottomColor:style.color || '#194d40'}">A<input type="color" aria-label="文字颜色" :value="style.color || '#194d40'" @change="editor.chain().focus().setColor(value($event)).run()"></label>
+        <label class="color" title="文字颜色" :style="{borderBottomColor:style.color || '#1b3a55'}">A<input type="color" aria-label="文字颜色" :value="style.color || '#1b3a55'" @change="editor.chain().focus().setColor(value($event)).run()"></label>
         <button title="高亮" aria-label="高亮" :aria-pressed="editor.isActive('highlight')" @click="editor.chain().focus().toggleHighlight().run()"><mark>荧</mark></button>
         <button title="清除格式" aria-label="清除格式" @click="editor.chain().focus().unsetAllMarks().clearNodes().run()">清除</button>
       </div>
@@ -98,19 +98,49 @@ function font(e: Event, size = false) {
 </template>
 
 <style scoped>
-.rich{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;color:var(--ink);background:var(--paper);container-type:inline-size}
-.tools,.table-tools,.tools>div,footer{display:flex;align-items:center;gap:3px}
-.tools,.table-tools{padding:8px 14px;border-block:1px solid var(--line);flex-wrap:wrap;gap:6px;max-height:35%;overflow:auto;flex:none}
-.tools>div:not(:last-child){padding-right:6px;border-right:1px solid var(--line)}
-button,select,.color{font:13px/1.2 'Microsoft YaHei UI','PingFang SC',sans-serif;color:inherit;background:transparent;border:1px solid transparent;border-radius:5px;padding:4px 6px;min-width:30px;height:31px;display:inline-grid;place-items:center;white-space:nowrap}
-select{border-color:var(--line);background:white;padding-inline:4px;cursor:pointer}
-button:hover:not(:disabled),.color:hover{background:#e9eee7;border-color:#bdd2c5}button[aria-pressed=true]{background:#d9ebde;color:#0c5744;box-shadow:inset 0 -2px var(--accent)}button:disabled{opacity:.4}
-.bold,.italic,.underline,.strike,.color{font:17px Georgia,serif}.bold{font-weight:bold}.italic{font-style:italic}.underline{text-decoration:underline}.strike{text-decoration:line-through}.color{position:relative;border-bottom:3px solid;border-radius:3px}.color:focus-within{outline:2px solid var(--accent)}.color input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0}
-mark,.page :deep(mark){background:#ffed9a;color:inherit}.table-tools{background:#edf4ec;border-top:none;padding-block:4px}.danger{color:#9b4126}
-.desk{overflow:auto;flex:1;min-height:0;padding:24px;background:#e9ede8}.page{max-width:810px;min-height:100%;margin:auto;display:flex;box-shadow:0 1px 5px #1634271a;background:white}
-.page :deep(.tiptap){width:100%;min-width:0;padding:clamp(24px,7cqw,72px);outline:0;cursor:text;color:#1e2d28;font:16px/1.75 'Microsoft YaHei','PingFang SC',sans-serif;overflow-wrap:anywhere}
-.page :deep(.tiptap p){margin:0 0 .7em}.page :deep(.tiptap > :first-child){margin-top:0}.page :deep(.tiptap h1),.page :deep(.tiptap h2),.page :deep(.tiptap h3){line-height:1.35;margin:1.2em 0 .5em;color:#113e33}
-.page :deep(blockquote){margin:1em 0;border-left:3px solid #8ab39e;padding-left:1em;color:#476357}.page :deep(pre){background:#f1f5f1;padding:12px;white-space:pre-wrap}.page :deep(.tableWrapper){overflow:auto;margin:1em 0}.page :deep(table){table-layout:fixed;border-collapse:collapse;width:100%}.page :deep(td),.page :deep(th){position:relative;vertical-align:top;border:1px solid #afc2b9;padding:6px 10px}.page :deep(th){background:#edf4ee;text-align:left}.page :deep(.tiptap td p),.page :deep(.tiptap th p){margin:0}.page :deep(.selectedCell){background:#cee5d5}.page :deep(.column-resize-handle){position:absolute;top:0;bottom:0;right:-2px;width:4px;background:var(--accent);pointer-events:none}.page :deep(.resize-cursor){cursor:col-resize}
-footer{justify-content:space-between;border-top:1px solid var(--line);padding:6px 14px;color:var(--muted);font-size:12px}
-@container(max-width:670px){.desk{padding:8px}.tools,.table-tools{flex-wrap:nowrap;overflow-x:auto;padding:6px;max-height:none}.tools>div,.table-tools button{flex:none}button,select,.color{height:36px;min-width:34px}.page :deep(.tiptap){padding:18px}footer span+span{display:none}}
+.rich { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; color: var(--ink); background: var(--panel); container-type: inline-size; }
+.tools, .table-tools, .tools > div, footer { display: flex; align-items: center; gap: 3px; }
+.tools, .table-tools { flex: none; flex-wrap: wrap; gap: 6px; max-height: 35%; padding: 8px 14px; overflow: auto; border-block: 1px solid var(--line); background: var(--panel); }
+.tools > div:not(:last-child) { padding-right: 6px; border-right: 1px solid var(--line); }
+button, select, .color { display: inline-grid; place-items: center; min-width: 31px; height: 32px; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink); font: 13px/1.2 var(--font-body); white-space: nowrap; }
+select { padding-inline: 6px; border-color: var(--line); background: var(--input-bg); color: var(--ink); cursor: pointer; }
+button:hover:not(:disabled), .color:hover { border-color: var(--line-strong); background: var(--hover-bg); }
+button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+button:disabled { opacity: .4; }
+.bold, .italic, .underline, .strike, .color { font: 17px Georgia, serif; }
+.bold { font-weight: bold; }
+.italic { font-style: italic; }
+.underline { text-decoration: underline; }
+.strike { text-decoration: line-through; }
+.color { position: relative; border-bottom: 3px solid; border-radius: 4px; }
+.color:focus-within { outline: 2px solid var(--accent); }
+.color input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; opacity: 0; cursor: pointer; }
+mark, .page :deep(mark) { background: #ffe58a; color: inherit; }
+.table-tools { padding-block: 5px; border-top: none; background: var(--paper-tint); }
+.danger { color: var(--danger); }
+.desk { flex: 1; min-height: 0; padding: 24px; overflow: auto; background-color: var(--bg-deep); background-image: var(--bg-pattern), var(--bg-image); background-size: var(--bg-size), auto, auto, auto; background-repeat: repeat, no-repeat, no-repeat; }
+.page { display: flex; max-width: 820px; min-height: 100%; margin: auto; border: 1px solid rgba(12, 40, 67, .08); border-radius: 4px; background: var(--doc-paper); color: var(--doc-ink); box-shadow: 0 12px 38px rgba(4, 23, 44, .16); }
+.page :deep(.tiptap) { width: 100%; min-width: 0; padding: clamp(26px, 7cqw, 72px); outline: 0; cursor: text; color: var(--doc-ink); font: 16px/1.8 var(--font-body); overflow-wrap: anywhere; }
+.page :deep(.tiptap p) { margin: 0 0 .7em; }
+.page :deep(.tiptap > :first-child) { margin-top: 0; }
+.page :deep(.tiptap h1), .page :deep(.tiptap h2), .page :deep(.tiptap h3) { margin: 1.2em 0 .5em; color: #14324d; font-family: var(--font-display); line-height: 1.4; }
+.page :deep(blockquote) { margin: 1em 0; padding-left: 1em; border-left: 3px solid #7da7c8; color: #486782; }
+.page :deep(pre) { padding: 12px; border-radius: 7px; background: #edf4fa; color: #1c3852; white-space: pre-wrap; }
+.page :deep(.tableWrapper) { margin: 1em 0; overflow: auto; }
+.page :deep(table) { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.page :deep(td), .page :deep(th) { position: relative; padding: 6px 10px; border: 1px solid #b5cadb; vertical-align: top; }
+.page :deep(th) { background: #edf4fa; text-align: left; }
+.page :deep(.tiptap td p), .page :deep(.tiptap th p) { margin: 0; }
+.page :deep(.selectedCell) { background: #d5e8f8; }
+.page :deep(.column-resize-handle) { position: absolute; top: 0; bottom: 0; right: -2px; width: 4px; background: var(--accent); pointer-events: none; }
+.page :deep(.resize-cursor) { cursor: col-resize; }
+footer { justify-content: space-between; padding: 6px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+@container (max-width: 670px) {
+  .desk { padding: 10px; }
+  .tools, .table-tools { flex-wrap: nowrap; max-height: none; padding: 6px; overflow-x: auto; }
+  .tools > div, .table-tools button { flex: none; }
+  button, select, .color { min-width: 34px; height: 36px; }
+  .page :deep(.tiptap) { padding: 20px; }
+  footer span + span { display: none; }
+}
 </style>

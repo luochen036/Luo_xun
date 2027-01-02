@@ -33,9 +33,12 @@ async function openWindow() {
   })
   await window.loadFile(page)
   if (smoke) {
-    const title = await window.webContents.executeJavaScript("window.localFiles && document.querySelector('#app .gate, #app .workspace') && document.title")
-    if (title !== '洛讯') throw new Error('Vue did not mount')
-    console.log('Electron + Vue OK')
+    const ready = await window.webContents.executeJavaScript(`Boolean(
+      window.localFiles && window.lxSession && document.querySelector('#app .gate, #app .workspace') &&
+      document.querySelector('.theme-option.tide') && document.querySelector('.theme-option.shore')
+    )`)
+    if (!ready) throw new Error('Desktop workspace or theme controls did not mount')
+    console.log('Electron + Vue + theme controls OK')
     app.quit()
   }
 }

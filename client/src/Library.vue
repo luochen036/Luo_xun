@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api, onEvent } from './api'
 import { desktop, useTransfer, webLimit, type Download } from './files/transfer'
 import { useNotifications } from './notifications'
+import ThemeLoader from './theme/ThemeLoader.vue'
 
 const props = defineProps<{space:string}>()
 const url = `spaces/${props.space}/resources`
@@ -107,7 +108,10 @@ async function confirmAction() {
       <small>{{ visible.length }} 项</small>
     </div>
     <p v-if="warning" role="alert">{{ warning }} <button @click="refresh">重试</button></p>
-    <p v-if="!visible.length && !warning" class="empty">{{ loading ? '正在同步…' : query ? '本目录没有匹配项' : '目录还是空的。上传第一份资料，或新建目录分类。' }}</p>
+    <div v-if="!visible.length && !warning" class="empty">
+      <ThemeLoader v-if="loading" compact label="正在同步共享资源…" />
+      <span v-else>{{ query ? '本目录没有匹配项' : '目录还是空的。上传第一份资料，或新建目录分类。' }}</span>
+    </div>
     <article v-for="row in visible" :key="row.id">
       <span class="kind" :class="{dir:!row.file_id}">{{ !row.file_id?'目录':row.folder?'整包':'文件' }}</span>
       <div class="info">
@@ -138,11 +142,39 @@ async function confirmAction() {
 </template>
 
 <style scoped>
-.library{font-size:14px;overflow-wrap:anywhere}.bar,.actions,.path,article,footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-button,input,select{font:inherit;padding:8px 11px}.primary{background:var(--accent);color:white}.danger,[role=alert]{color:#a23a22}.bar input[type=search]{margin-left:auto;flex:1 1 156px;max-width:260px}
-p,small{color:var(--muted);font-size:13px}small{display:block}.path{padding:10px;background:#edf3ec;border-radius:8px;color:var(--muted)}.path small{margin-left:auto}
-.path button,.actions button,.link{border:none;background:none;color:var(--accent);padding:4px;text-align:left}.actions .danger{color:#a23a22}.actions button:hover,.link:hover,.path button:hover{text-decoration:underline}
-article{padding:14px 0;border-bottom:1px solid var(--line);gap:12px}.kind{padding:6px 8px;border-radius:5px;background:#e3eee9;color:#215946;font-size:12px}.dir{background:#faebce;color:#785312}.info{flex:1 1 150px;min-width:0}.link{padding:0;font-weight:bold;overflow-wrap:anywhere}.empty{text-align:center;padding:32px 8px;border:1px dashed var(--line);border-radius:8px}
-.progress{background:#edf3ec;border-radius:8px;padding:12px;margin:10px 0}progress{display:block;width:100%;accent-color:var(--accent)}dialog{width:min(400px,90vw);border:1px solid var(--line);border-radius:14px;color:inherit;padding:22px}dialog::backdrop{background:#123d3455}h3{margin:0 0 14px}dialog input,select{display:block;width:100%;margin-top:6px}footer{justify-content:flex-end;margin-top:20px}
-@media(max-width:720px){.bar input[type=search]{max-width:none}.actions{flex-basis:100%}.actions button{min-height:38px}}
+.library { font-size: 14px; overflow-wrap: anywhere; }
+.bar, .actions, .path, article, footer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+button, input, select { font: inherit; padding: 8px 11px; color: var(--ink); background: var(--input-bg); border: 1px solid var(--line); border-radius: 9px; }
+button:hover:not(:disabled), input:hover, select:hover { border-color: var(--line-strong); }
+.primary { border-color: transparent; background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+.primary:hover:not(:disabled) { border-color: transparent; background: var(--accent-strong); }
+.danger, [role=alert] { color: var(--danger); }
+.bar input[type=search] { flex: 1 1 156px; max-width: 260px; margin-left: auto; }
+p, small { color: var(--muted); font-size: 13px; }
+small { display: block; }
+.path { padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--paper-tint); color: var(--muted); }
+.path small { margin-left: auto; }
+.path button, .actions button, .link { padding: 4px; border: none; background: transparent; color: var(--accent); text-align: left; }
+.path button:hover:not(:disabled), .actions button:hover:not(:disabled), .link:hover { border-color: transparent; background: transparent; text-decoration: underline; }
+.actions .danger { color: var(--danger); }
+article { align-items: center; padding: 14px 2px; border-bottom: 1px solid var(--line); gap: 12px; }
+article strong { color: var(--ink-strong); font-size: 13.5px; font-weight: 600; }
+.kind { padding: 6px 8px; border-radius: 7px; background: var(--accent-soft); color: var(--accent); font-size: 11.5px; }
+.dir { background: var(--gold-soft); color: var(--gold); }
+.info { flex: 1 1 150px; min-width: 0; }
+.link { padding: 0; overflow-wrap: anywhere; font-weight: 600; }
+.empty { padding: 32px 8px; border: 1px dashed var(--line-strong); border-radius: 12px; color: var(--muted); text-align: center; }
+.progress { margin: 10px 0; padding: 12px; border: 1px solid var(--line-soft); border-radius: 11px; background: var(--accent-softer); }
+progress { display: block; width: 100%; accent-color: var(--accent); }
+dialog { width: min(420px, 90vw); padding: 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow-lg); }
+dialog::backdrop { background: rgba(3, 16, 30, .56); backdrop-filter: blur(4px); }
+h3 { margin: 0 0 14px; color: var(--ink-strong); font: 600 21px/1.35 var(--font-display); letter-spacing: .04em; }
+.library label { color: var(--muted); font-size: 12.5px; }
+dialog input, select { display: block; width: 100%; margin-top: 6px; }
+footer { justify-content: flex-end; margin-top: 20px; }
+@media (max-width: 720px) {
+  .bar input[type=search] { max-width: none; }
+  .actions { flex-basis: 100%; }
+  .actions button { min-height: 38px; }
+}
 </style>

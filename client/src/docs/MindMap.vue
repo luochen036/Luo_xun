@@ -161,10 +161,30 @@ onBeforeUnmount(() => { map.unobserve(update); undo.destroy() })
 </template>
 
 <style scoped>
-.mind-map{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;background:#fffefa;color:var(--ink);font-size:14px;overflow:auto}
-.tools,.properties,footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 14px;border-bottom:1px solid var(--line)}
-button,select,input{font:inherit;padding:6px 10px;white-space:nowrap}.add,.bold[aria-pressed=true]{background:var(--accent);color:white}.delete{color:#a13e30}.properties input{flex:1;min-width:110px}.bold{font-weight:800}.swatch{border-radius:50%;width:21px;height:21px;padding:0;border:2px solid white}.swatch[aria-pressed=true]{outline:2px solid currentColor}
-.board{flex:1;min-height:210px;position:relative;overflow:hidden;touch-action:none;user-select:none;cursor:grab;background:radial-gradient(#c9dcd3 1px,transparent 1px) 0 0/19px 19px,#f7faf7}.board:active{cursor:grabbing}.plane,.node,svg{position:absolute;top:0;left:0;transform-origin:0 0}svg{overflow:visible;pointer-events:none}
-.mind-node{padding:6px 13px;width:100%;height:100%;border-radius:14px;border:1px solid var(--tone);color:var(--tone);background:white;box-shadow:0 3px 8px #123b3010;font-size:15px}.mind-node span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;overflow:hidden}.main{background:var(--tone);color:white;font-size:17px}.heavy{font-weight:800}.selected{outline:3px solid color-mix(in srgb,var(--tone) 34%,transparent);outline-offset:3px}.drop{outline:3px dashed var(--tone)}.fold{position:absolute;right:-12px;top:18px;border:1px solid var(--tone);border-radius:14px;min-width:24px;height:24px;padding:0 4px;background:#fff;color:var(--tone);font-size:12px}
-footer{border-bottom:none;border-top:1px solid var(--line);font-size:13px}small{margin-right:auto;color:var(--muted);font-size:12px}
+.mind-map { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: auto; background: var(--panel); color: var(--ink); font-size: 14px; }
+.tools, .properties, footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+button, select, input { padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--input-bg); color: var(--ink); font: inherit; white-space: nowrap; }
+button:hover:not(:disabled), select:hover, input:hover { border-color: var(--line-strong); }
+button:disabled { opacity: .45; }
+.add, .bold[aria-pressed=true] { border-color: transparent; background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+.delete { color: var(--danger); }
+.properties input { flex: 1; min-width: 110px; }
+.bold { font-weight: 800; }
+.swatch { width: 23px; height: 23px; padding: 0; border: 2px solid var(--paper); border-radius: 50%; }
+.swatch[aria-pressed=true] { outline: 2px solid currentColor; outline-offset: 2px; }
+.board { flex: 1; min-height: 210px; position: relative; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background-color: var(--bg-deep); background-image: var(--bg-pattern), var(--bg-image); background-size: var(--bg-size), auto, auto, auto; background-repeat: repeat, no-repeat, no-repeat; }
+.board:active { cursor: grabbing; }
+.plane, .node, svg { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+svg { overflow: visible; pointer-events: none; }
+.mind-node { width: 100%; height: 100%; padding: 6px 13px; border: 1px solid var(--tone); border-radius: 15px; background: var(--doc-paper); color: var(--tone); box-shadow: 0 6px 16px rgba(5, 25, 48, .12); font-size: 15px; }
+.mind-node:hover:not(:disabled) { border-color: var(--tone); background: var(--doc-paper); }
+.mind-node span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.main { background: var(--tone); color: #ffffff; font-size: 17px; font-weight: 600; }
+.main:hover:not(:disabled) { background: var(--tone); }
+.heavy { font-weight: 800; }
+.selected { outline: 3px solid color-mix(in srgb, var(--tone) 34%, transparent); outline-offset: 3px; }
+.drop { outline: 3px dashed var(--tone); }
+.fold { position: absolute; right: -12px; top: 18px; min-width: 24px; height: 24px; padding: 0 4px; border: 1px solid var(--tone); border-radius: 14px; background: var(--doc-paper); color: var(--tone); font-size: 12px; }
+footer { border-top: 1px solid var(--line); border-bottom: none; font-size: 13px; }
+small { margin-right: auto; color: var(--muted); font-size: 12px; }
 </style>

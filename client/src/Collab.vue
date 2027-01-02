@@ -4,6 +4,7 @@ import { api, me, onEvent } from './api'
 import Library from './Library.vue'
 import { advance, type Operation, type Revision, type Sheet } from './collab/sheet'
 import { useNotifications } from './notifications'
+import ThemeLoader from './theme/ThemeLoader.vue'
 
 type Person = { id: number; username: string; pending?: boolean }
 const Studio = defineAsyncComponent(() => import('./docs/Studio.vue'))
@@ -463,7 +464,8 @@ onUnmounted(() => {
         </div>
       </article>
       <article v-else class="empty">
-        <i aria-hidden="true"></i>
+        <div v-if="busy" class="empty-loader"><ThemeLoader compact label="正在读取协作空间…" /></div>
+        <i v-else aria-hidden="true"></i>
         <h2>{{ busy ? '正在读取…' : '一起记录实验数据' }}</h2>
         <p>新建空间，邀请组员加入；也可以接受已有的空间邀请。</p>
       </article>
@@ -518,7 +520,7 @@ onUnmounted(() => {
       <template v-if="!snapshot">
         <p class="hint">恢复会以所选快照生成一个新修订并同步给所有成员；当前修订不可恢复。</p>
         <div class="vlist">
-          <p v-if="vBusy && !versions.length">正在读取修订记录…</p>
+          <div v-if="vBusy && !versions.length" class="history-loading"><ThemeLoader compact label="正在读取修订记录…" /></div>
           <div v-for="rev in newest" :key="rev.revision" class="vrow">
             <strong>R{{ rev.revision }}</strong>
             <span>{{ actorName(rev.actor_id) }} · {{ vTime.format(new Date(rev.committed_at)) }}</span>
@@ -547,97 +549,115 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.collab { height:100%; width:100%; min-width:0; display:flex; flex-direction:column; color:var(--ink); overflow:hidden; container-type:inline-size }
-.directory { min-height:0; flex:1; display:grid; grid-template-columns:clamp(240px,26%,340px) minmax(0,1fr) }
-.sections { display:flex; gap:6px; margin-bottom:18px; border-bottom:1px solid var(--line); overflow:auto }
-.kinds { display:flex; gap:8px; margin:0 0 14px; flex-wrap:wrap }
-.kinds button { display:grid; text-align:left; gap:8px; flex:1; font-size:13px; padding:12px }
-.kinds b { font: bold 21px Georgia; color:var(--accent) }
-.kinds [aria-pressed=true] { border-color:var(--accent); background:#e6f1e9 }
-@container(max-width:540px){.sections button,.kinds button{padding:8px 5px;font-size:13px}}
-.sections button { border:none; border-radius:0; border-bottom:3px solid transparent; background:transparent }
-.sections [aria-pressed=true] { font-weight:bold; color:var(--accent); border-color:currentColor }
-aside,article { padding:clamp(18px,3cqw,40px); min-width:0; overflow:auto; overflow-wrap:anywhere }
-aside { background:#173f3406; border-right:1px solid var(--line); padding-inline:20px }
-h2,h3,p { margin:0; color:inherit }
-h2 { margin:8px 0 26px; font-size:clamp(22px,3cqw,32px); letter-spacing:.02em }
-h3 { font-size:16px; margin:32px 0 14px }
-small,footer,p { color:var(--muted); font-size:13px }
-small,footer,.formula label,th { font-family:Consolas,monospace; font-variant-numeric:tabular-nums }
-small { letter-spacing:.04em }
-form,header,.tools,.presence,.person,.file,nav button,.notice { display:flex; align-items:center; gap:10px }
-form { max-width:540px; margin-bottom:18px }
-input,span,header h2 { min-width:0; flex:1 }
-button { white-space:nowrap; font-size:14px; background:transparent; color:inherit; border:1px solid var(--line); padding:9px 13px; border-radius:7px }
-button:not(:disabled):hover { background:#e1eee7; color:#144b3f }
-button:disabled { cursor:not-allowed; opacity:.48 }
-.primary,nav button[aria-current=true] { background:var(--accent); color:white; border-color:transparent }
-.danger { color:#954a35 }
-nav button,.file { width:100%; text-align:left; padding:14px 12px; border-color:transparent; white-space:normal }
-nav button { margin-top:5px }
-nav small,nav b { color:inherit; opacity:.75; font-weight:400 }
-.file-row { display:flex; align-items:center; gap:6px; border-bottom:1px solid var(--line) }
-.file-row .file { flex:1; min-width:0; overflow-wrap:anywhere; border-bottom:none }
-.doc-del { flex:none; font-size:13px; padding:8px 10px }
-dialog.history { width:min(760px,94vw); max-height:86dvh; border:1px solid var(--line); border-radius:14px; padding:18px 20px; color:var(--ink); background:var(--paper) }
-dialog.history::backdrop { background:#102f2955 }
-.history h3 { margin:0; font-size:16px; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.history .hint { color:var(--muted); font-size:12px; margin:8px 0 }
-.history [role=alert] { background:#fff1cf; padding:6px 10px; border-radius:6px; color:#754811; font-size:13px }
-.vlist { max-height:48dvh; overflow:auto }
-.vrow { display:flex; align-items:center; gap:10px; padding:9px 4px; border-bottom:1px solid var(--line); font-size:13px }
-.vrow strong { font-family:Consolas,monospace; min-width:3.5em; flex:none }
-.vrow span { color:var(--muted); flex:none }
-.vrow small { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.vrow button { flex:none; font-size:13px; padding:6px 10px }
-.vgrid { max-height:46dvh; overflow:auto; border:1px solid var(--line) }
-.vgrid table { border-spacing:0; width:100%; font-size:13px }
-.vgrid th,.vgrid td { border:solid var(--line); border-width:0 1px 1px 0; padding:6px 10px; height:32px }
-.vgrid th { background:#edf0e9; font-weight:500; color:var(--muted) }
-.vgrid td { min-width:100px; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:pre }
-.history footer { display:flex; justify-content:flex-end; margin-top:12px }
-.invite,.notice { padding:12px; background:#fff1d3; color:#754811; margin:8px 0 }
-.notice { margin:0; justify-content:space-between; overflow-wrap:anywhere }
-.invite p { margin:8px 0 }
-.file,.person { border-radius:0; border-bottom:1px solid var(--line); padding-block:14px }
-.file span { font-weight:600 }
-i { display:block; width:28px; height:24px; background:linear-gradient(var(--accent) 23%, transparent 23%), repeating-linear-gradient(to right, transparent 0 30%, var(--accent) 30% 34%), repeating-linear-gradient(transparent 0 30%,var(--accent) 30% 34%); border:2px solid var(--accent); border-radius:3px }
-.empty { text-align:center; align-content:center; background:radial-gradient(#2e5f4120 1px,transparent 1px) center / 20px 20px }
-.empty i { margin:0 auto 30px; scale:1.6; rotate:-8deg }
-.empty h2 { margin-bottom:12px }
-.editor { padding:18px; flex:1; min-height:0; display:flex; flex-direction:column; gap:12px }
-.editor header { flex-wrap:wrap } .editor header h2 { min-width:0; flex:1 }
-header h2 { margin:0; font-size:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.presence,.tools { overflow:auto; white-space:nowrap; flex-shrink:0; font-size:13px }
-.presence span { flex:none; color:#225f48; border-left:2px solid #72b999; padding-left:7px }
-.presence small { margin-left:auto }
-.formula { max-width:none; margin:0 }
-.formula label { font-weight:bold; min-width:3em; text-align:center }
-.grid { flex:1; min-height:0; overflow:auto; border:1px solid var(--line); background:var(--paper) }
-table { border-spacing:0; width:100%; font-size:14px }
-th,td { padding:0; border:solid var(--line); border-width:0 1px 1px 0 }
-th { background:#edf0e9; font-weight:500; color:var(--muted); height:32px; position:sticky; z-index:1 }
-th:first-child { left:0; min-width:44px }
-thead th { top:0 }
-thead th:first-child { z-index:2 }
-th.active { color:white; background:var(--accent) }
-td { min-width:122px; max-width:190px }
-td button { display:block; text-align:left; width:100%; height:38px; border:0; border-radius:0; overflow:hidden; text-overflow:ellipsis; padding:6px 10px; white-space:pre }
-td button[aria-pressed=true] { background:#edf8ed; box-shadow:inset 0 0 0 2px var(--accent) }
-@container (max-width:680px) {
-  .directory { display:block; overflow:auto }
-  aside,article { padding:18px; border-right:none; overflow:visible }
-  aside { border-bottom:1px solid var(--line) }
-  nav { display:flex; gap:5px; overflow:auto }
-  nav button { width:auto; white-space:nowrap; padding:10px }
-  .editor { padding:10px; gap:8px }
-  header h2 { font-size:16px }
-  .tools,.formula,header { gap:5px }
-  button { font-size:13px; padding:10px 8px }
-  .formula label { min-width:2.4em }
-  footer { font-size:11px }
-  td button { height:44px }
-  .vrow { flex-wrap:wrap }
-  .vrow small { flex-basis:100%; order:5 }
+.collab { height: 100%; width: 100%; min-width: 0; display: flex; flex-direction: column; overflow: hidden; color: var(--ink); background: transparent; container-type: inline-size; }
+.directory { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(250px, 27%, 350px) minmax(0, 1fr); }
+.directory > aside { background: var(--panel-alt); border-right: 1px solid var(--line); }
+.directory > article, .editor { background: var(--panel); }
+.sections { display: flex; gap: 6px; margin-bottom: 20px; overflow: auto; border-bottom: 1px solid var(--line); }
+.sections button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); }
+.sections button:not(:disabled):hover { border-color: transparent; background: transparent; color: var(--ink); }
+.sections [aria-pressed=true] { border-bottom-color: currentColor; color: var(--accent); font-weight: 700; }
+.kinds { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.kinds button { display: grid; flex: 1; gap: 9px; min-width: 108px; padding: 14px; border: 1px solid var(--line); border-radius: 13px; background: var(--paper-soft); color: var(--ink); text-align: left; font-size: 13px; }
+.kinds button:not(:disabled):hover { border-color: var(--line-strong); background: var(--accent-softer); }
+.kinds b { color: var(--accent); font: 600 21px/1 var(--font-display); }
+.kinds [aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+aside, article { min-width: 0; padding: clamp(18px, 3cqw, 40px); overflow: auto; overflow-wrap: anywhere; }
+aside { padding-inline: 20px; }
+h2, h3, p { margin: 0; color: inherit; }
+h2 { margin: 8px 0 26px; color: var(--ink-strong); font: 600 clamp(24px, 3cqw, 32px)/1.3 var(--font-display); letter-spacing: .05em; }
+h3 { margin: 32px 0 14px; color: var(--ink-strong); font-size: 15px; font-weight: 600; letter-spacing: .04em; }
+small, footer, p { color: var(--muted); font-size: 13px; }
+small, footer, .formula label, th { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+small { letter-spacing: .03em; }
+aside > small, .directory > article > small { color: var(--accent); letter-spacing: .13em; }
+form, header, .tools, .presence, .person, .file, nav button, .notice { display: flex; align-items: center; gap: 10px; }
+form { max-width: 540px; margin-bottom: 18px; }
+input, span, header h2 { min-width: 0; flex: 1; }
+input { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--input-bg); color: var(--ink); }
+input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-glow); }
+button { padding: 9px 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--input-bg); color: var(--ink); font-size: 13.5px; white-space: nowrap; transition: background-color .18s ease, border-color .18s ease, color .18s ease; }
+button:not(:disabled):hover { border-color: var(--line-strong); background: var(--hover-bg); color: var(--ink); }
+button:disabled { cursor: not-allowed; opacity: .46; }
+.primary, nav button[aria-current=true] { border-color: transparent; background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+.primary:not(:disabled):hover, nav button[aria-current=true]:not(:disabled):hover { border-color: transparent; background: var(--accent-strong); color: var(--accent-contrast); }
+.danger { color: var(--danger); }
+nav button, .file { width: 100%; padding: 13px 12px; border-color: transparent; background: transparent; color: var(--ink); text-align: left; white-space: normal; }
+nav button { margin-top: 5px; border-radius: 11px; }
+nav small, nav b { color: inherit; font-weight: 400; opacity: .72; }
+.file-row { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); }
+.file-row .file { flex: 1; min-width: 0; overflow-wrap: anywhere; border-bottom: none; }
+.doc-del { flex: none; padding: 8px 10px; font-size: 13px; }
+dialog.history { width: min(760px, 94vw); max-height: 86dvh; padding: 20px 22px; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow-lg); }
+dialog.history::backdrop { background: rgba(3, 16, 30, .56); backdrop-filter: blur(4px); }
+.history h3 { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--ink-strong); font: 600 17px/1.4 var(--font-display); letter-spacing: .04em; text-overflow: ellipsis; white-space: nowrap; }
+.history .hint { margin: 8px 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.history [role=alert] { padding: 7px 10px; border: 1px solid var(--warn-line); border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: 13px; }
+.vlist { max-height: 48dvh; overflow: auto; }
+.history-loading { display: flex; justify-content: center; padding: 24px 10px; }
+.vrow { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+.vrow strong { flex: none; min-width: 3.5em; font-family: var(--font-mono); color: var(--ink-strong); }
+.vrow span { flex: none; color: var(--muted); }
+.vrow small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vrow button { flex: none; padding: 6px 10px; font-size: 13px; }
+.vgrid { max-height: 46dvh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.vgrid table { width: 100%; border-spacing: 0; font-size: 13px; }
+.vgrid th, .vgrid td { height: 34px; padding: 6px 10px; border: solid var(--line); border-width: 0 1px 1px 0; }
+.vgrid th { background: var(--panel-alt); color: var(--muted); font-weight: 500; }
+.vgrid td { min-width: 100px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.history footer { display: flex; justify-content: flex-end; margin-top: 12px; }
+.invite, .notice { margin: 8px 0; padding: 12px 14px; border: 1px solid var(--warn-line); border-radius: 11px; background: var(--warn-soft); color: var(--warn); }
+.notice { margin: 0; justify-content: space-between; overflow-wrap: anywhere; }
+.invite p { margin: 8px 0; color: var(--warn); }
+.file, .person { padding-block: 13px; border-radius: 0; border-bottom: 1px solid var(--line); }
+.file span { color: var(--ink-strong); font-weight: 600; }
+.directory i, .empty i { display: block; flex: none; width: 28px; height: 24px; border: 2px solid var(--accent); border-radius: 4px; background: linear-gradient(var(--accent) 23%, transparent 23%), repeating-linear-gradient(to right, transparent 0 30%, var(--accent) 30% 34%), repeating-linear-gradient(transparent 0 30%, var(--accent) 30% 34%); }
+.empty { display: grid; place-content: center; justify-items: center; text-align: center; background-color: var(--bg); background-image: var(--bg-pattern), var(--bg-image); background-size: var(--bg-size), auto, auto, auto; background-repeat: repeat, no-repeat, no-repeat; }
+.empty i { margin: 0 auto 30px; transform: rotate(-8deg) scale(1.6); }
+.empty-loader { display: grid; place-items: center; min-height: 64px; margin-bottom: 14px; }
+.empty h2 { margin-bottom: 12px; }
+.editor { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 20px; }
+.editor header { flex-wrap: wrap; }
+.editor header h2 { flex: 1; min-width: 0; }
+header h2 { margin: 0; overflow: hidden; color: var(--ink-strong); font: 600 20px/1.35 var(--font-display); letter-spacing: .04em; text-overflow: ellipsis; white-space: nowrap; }
+.presence, .tools { flex-shrink: 0; overflow: auto; font-size: 13px; white-space: nowrap; }
+.presence span { flex: none; padding-left: 7px; border-left: 2px solid color-mix(in srgb, var(--accent) 52%, transparent); color: var(--accent); }
+.presence small { margin-left: auto; }
+.formula { max-width: none; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper-tint); }
+.formula label { min-width: 3em; color: var(--accent); font-weight: 700; text-align: center; }
+.grid { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--input-bg); }
+table { width: 100%; border-spacing: 0; font-size: 14px; }
+th, td { padding: 0; border: solid var(--line); border-width: 0 1px 1px 0; }
+th { position: sticky; z-index: 1; height: 34px; background: var(--panel-alt); color: var(--muted); font-weight: 500; }
+th:first-child { left: 0; min-width: 44px; }
+thead th { top: 0; }
+thead th:first-child { z-index: 2; }
+th.active { background: var(--accent); color: var(--accent-contrast); }
+td { min-width: 122px; max-width: 190px; }
+td button { display: block; width: 100%; height: 38px; padding: 6px 10px; overflow: hidden; border: 0; border-radius: 0; background: transparent; color: var(--ink); text-align: left; text-overflow: ellipsis; white-space: pre; }
+td button:not(:disabled):hover { background: var(--accent-softer); }
+td button[aria-pressed=true] { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+@container (max-width: 680px) {
+  .directory { display: block; overflow: auto; }
+  aside, article { padding: 18px; border-right: none; overflow: visible; }
+  aside { border-bottom: 1px solid var(--line); }
+  nav { display: flex; gap: 5px; overflow: auto; }
+  nav button { width: auto; padding: 10px; white-space: nowrap; }
+  .file-row .file { flex-wrap: wrap; align-items: center; gap: 3px 8px; }
+  .file-row .file > small:first-child { flex: 0 0 auto; order: 1; }
+  .file-row .file > small:last-child { flex: 0 1 auto; order: 2; margin-left: auto; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+  .file-row .file > span { flex: 1 1 100%; order: 3; line-height: 1.5; }
+  .editor { padding: 10px; gap: 8px; }
+  header h2 { font-size: 16px; }
+  .tools, .formula, header { gap: 5px; }
+  button { padding: 10px 8px; font-size: 13px; }
+  .formula label { min-width: 2.4em; }
+  footer { font-size: 11px; }
+  td button { height: 44px; }
+  .vrow { flex-wrap: wrap; }
+  .vrow small { flex-basis: 100%; order: 5; }
+}
+@container (max-width: 540px) {
+  .sections button, .kinds button { padding: 9px 6px; font-size: 13px; }
 }
 </style>

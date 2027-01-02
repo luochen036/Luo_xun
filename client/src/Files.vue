@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { api, config, me, onEvent } from './api'
 import { desktop, useTransfer, webLimit, type Transfer } from './files/transfer'
 import { useNotifications } from './notifications'
+import ThemeLoader from './theme/ThemeLoader.vue'
 
 const friends = ref<{ id: number; username: string }[]>([])
 const items = ref<Transfer[]>([])
@@ -104,7 +105,10 @@ const clock = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit
       <button class="quiet" @click="refresh">刷新</button>
     </div>
     <p v-if="issue" class="warn" role="alert">{{ issue }}</p>
-    <p v-if="!rows.length && !issue" class="empty">{{ loading ? '正在同步…' : inbox ? '还没有收到文件' : '还没有发送记录' }}</p>
+    <div v-if="!rows.length && !issue" class="empty">
+      <ThemeLoader v-if="loading" compact label="正在同步文件…" />
+      <span v-else>{{ inbox ? '还没有收到文件' : '还没有发送记录' }}</span>
+    </div>
     <article v-for="row in rows" :key="row.id">
       <div class="summary">
         <div class="sheet" aria-hidden="true">{{ row.name.includes('.') ? row.name.split('.').pop()?.slice(0, 4).toUpperCase() : 'FILE' }}</div>
@@ -133,48 +137,52 @@ const clock = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit
 </template>
 
 <style scoped>
-.files { height: 100%; width: 100%; overflow: auto; padding: clamp(18px, 4vw, 52px); color: var(--ink); container-type: inline-size; }
-header,.dispatch,.summary,.actions,.tabs { display:flex; align-items:center; gap:14px }
-header { justify-content:space-between; margin-bottom:24px }
-h1 { margin:5px 0 0; font: bold 30px/1.3 'Songti SC',SimSun,serif; letter-spacing:.04em }
-small,.sheet,details p { font:12px/1.6 Consolas,monospace; letter-spacing:.02em }
-header small { color:var(--accent); letter-spacing:.14em }
-button,select { padding:9px 15px; color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:6px; cursor:pointer; font:inherit; font-size:14px }
-button:hover:not(:disabled) { border-color:var(--accent) }
-button:disabled,select:disabled { cursor:not-allowed; opacity:.55 }
-.primary { color:white; background:var(--accent); border-color:transparent }
-.quiet { color:var(--muted); background:none; border-color:transparent; padding-inline:6px }
-.dispatch { padding:22px; background:color-mix(in srgb,var(--accent) 6%,var(--paper)); border-block:1px solid var(--line); flex-wrap:wrap }
-.stamp { color:var(--accent); line-height:0 }
-.instructions { flex:1 1 225px }
-select { width:clamp(138px,20%,225px); min-width:0 }
-p { margin:5px 0 0; color:var(--muted); font-size:13px; line-height:1.6 }
-.activity { margin-top:16px; border-left:3px solid var(--accent); padding:4px 14px; overflow-wrap:anywhere }
-progress { width:100%; height:9px; accent-color:var(--accent) }
-.actions { gap:8px; flex-wrap:wrap }
-.activity .actions { margin-top:8px }
-.tabs { gap:20px; margin-top:24px; border-bottom:1px solid var(--line) }
-.tabs button { border:0; border-bottom:2px solid transparent; border-radius:0; background:transparent; padding:14px 0; color:var(--muted) }
-.tabs [aria-pressed=true] { border-color:var(--accent); color:var(--ink); font-weight:bold }
-.tabs .quiet { margin-left:auto }
-.empty { padding:12vh 0; text-align:center }
-article { border-bottom:1px solid var(--line); padding:20px 0 }
-.sheet { flex:none; width:40px; padding-top:16px; height:47px; text-align:center; color:var(--accent); background:linear-gradient(45deg, var(--line) 50%, transparent 50%) top right / 11px 11px no-repeat, color-mix(in srgb,var(--accent) 8%,var(--paper)); clip-path:polygon(0 0,29px 0,100% 11px,100% 100%,0 100%) }
-.info { flex:1; min-width:0; overflow-wrap:anywhere }
-span { color:var(--muted); font-size:13px }
-.completed { color:var(--accent) }
-.warn,.failed { color:#a63e22 }
-details { margin:8px 0 0 54px; overflow-wrap:anywhere }
-summary { cursor:pointer; color:var(--muted); font-size:12px; width:fit-content }
+.files { height: 100%; width: 100%; overflow: auto; padding: clamp(22px, 3.8vw, 52px) clamp(20px, 4vw, 56px); color: var(--ink); container-type: inline-size; background: transparent; }
+header, .dispatch, .summary, .actions, .tabs { display: flex; align-items: center; gap: 14px; }
+header { justify-content: space-between; margin-bottom: 24px; }
+h1 { margin: 5px 0 0; color: var(--ink-strong); font: 600 clamp(26px, 3vw, 34px)/1.3 var(--font-display); letter-spacing: .06em; }
+small, .sheet, details p { font: 12px/1.6 var(--font-mono); letter-spacing: .02em; }
+header small { color: var(--accent); letter-spacing: .14em; }
+button, select { padding: 9px 15px; color: var(--ink); background: var(--input-bg); border: 1px solid var(--line); border-radius: 9px; cursor: pointer; font: inherit; font-size: 13.5px; }
+button:hover:not(:disabled), select:hover:not(:disabled) { border-color: var(--line-strong); }
+button:disabled, select:disabled { cursor: not-allowed; opacity: .5; }
+.primary { color: var(--accent-contrast); background: var(--accent); border-color: transparent; font-weight: 600; }
+.primary:hover:not(:disabled) { border-color: transparent; background: var(--accent-strong); }
+.quiet { color: var(--muted); background: transparent; border-color: transparent; padding-inline: 6px; }
+.quiet:hover:not(:disabled) { border-color: transparent; color: var(--accent); background: transparent; }
+.dispatch { flex-wrap: wrap; padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-sm); }
+.stamp { display: grid; place-items: center; flex: none; width: 58px; height: 58px; border-radius: 15px; background: var(--accent-soft); color: var(--accent); line-height: 0; }
+.instructions { flex: 1 1 225px; }
+.instructions strong { color: var(--ink-strong); font-size: 15px; font-weight: 600; letter-spacing: .04em; }
+select { width: clamp(138px, 20%, 225px); min-width: 0; background-color: var(--input-bg); color: var(--ink); }
+p { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.activity { margin-top: 16px; padding: 13px 16px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 0 12px 12px 0; background: var(--paper); overflow-wrap: anywhere; }
+progress { width: 100%; height: 9px; accent-color: var(--accent); }
+.actions { gap: 8px; flex-wrap: wrap; }
+.activity .actions { margin-top: 8px; }
+.tabs { gap: 20px; margin-top: 24px; border-bottom: 1px solid var(--line); }
+.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; padding: 13px 2px; color: var(--muted); }
+.tabs [aria-pressed=true] { border-color: var(--accent); color: var(--ink-strong); font-weight: 700; }
+.tabs .quiet { margin-left: auto; }
+.empty { padding: 12vh 0; color: var(--muted); text-align: center; }
+article { padding: 18px 2px; border-bottom: 1px solid var(--line); }
+.sheet { flex: none; width: 42px; height: 49px; padding-top: 16px; color: var(--accent); text-align: center; background: linear-gradient(45deg, var(--line) 50%, transparent 50%) top right / 11px 11px no-repeat, var(--accent-soft); clip-path: polygon(0 0, 29px 0, 100% 11px, 100% 100%, 0 100%); }
+.info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.info strong { color: var(--ink-strong); font-size: 14px; font-weight: 600; }
+.summary > span { color: var(--muted); font-size: 13px; }
+.summary > .completed { color: var(--success); font-weight: 600; }
+.warn, .failed { color: var(--danger); }
+details { margin: 8px 0 0 56px; overflow-wrap: anywhere; }
+summary { width: fit-content; cursor: pointer; color: var(--muted); font-size: 12px; }
 @container (max-width: 630px) {
-  .stamp,.sheet { display:none }
-  .dispatch { padding:16px 12px; gap:10px }
-  .instructions { flex-basis:100% }
-  select { flex:1 }
-  .summary { flex-wrap:wrap; gap:10px }
-  .info { flex-basis:65% }
-  .actions { width:100% }
-  details { margin-left:0 }
-  button,select { padding:10px; min-height:42px }
+  .stamp, .sheet { display: none; }
+  .dispatch { padding: 16px 13px; gap: 10px; }
+  .instructions { flex-basis: 100%; }
+  select { flex: 1; }
+  .summary { flex-wrap: wrap; gap: 10px; }
+  .info { flex-basis: 65%; }
+  .actions { width: 100%; }
+  details { margin-left: 0; }
+  button, select { min-height: 42px; padding: 10px; }
 }
 </style>

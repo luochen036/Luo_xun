@@ -118,32 +118,50 @@ onBeforeUnmount(() => { view?.destroy(); undo.destroy() })
 </template>
 
 <style scoped>
-.md-workbench { display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; overflow:hidden; container-type:inline-size; background:var(--paper) }
-.md-bar,.md-tools,.md-modes,.md-foot { display:flex; align-items:center; gap:3px }
-.md-bar { padding:8px; gap:10px; border-block:1px solid var(--line); flex-wrap:wrap }
-.md-tools { flex:1 1 340px; overflow:auto; scrollbar-width:thin }
-button { color:var(--ink); font-size:13px; white-space:nowrap; border:0; background:none; padding:6px 9px; min-width:31px; border-radius:5px }
-button:hover { background:#dcebe2 }
-button[aria-label=加粗] { font-weight:bold } button[aria-label=斜体] { font:italic 16px Georgia,serif } button[aria-label=删除线] { text-decoration:line-through }
-.md-modes { margin-left:auto; background:#e6eee8; padding:3px; border-radius:7px }
-.md-modes [aria-pressed=true],.md-export { background:var(--accent); color:white }
-.md-panes { display:flex; flex:1; min-height:0; overflow:hidden }
-.md-source,.md-preview { flex:1; min-width:0; min-height:0; overflow:auto }
-.md-source :deep(.cm-editor) { height:100%; background:#f5f8f5; font:14px/1.8 Consolas,monospace }
-.md-source :deep(.cm-scroller) { overflow:auto; line-height:1.8 }
-.md-source :deep(.cm-content) { padding:18px 12px }
-.md-source :deep(.cm-gutters) { background:#edf2ed; color:var(--muted); border:0 }
-.md-source :deep(.cm-focused) { outline:none }
-.md-preview { background:#fffefa; line-height:1.85; overflow-wrap:anywhere }
-.split .md-preview { border-left:1px solid var(--line) }
-.md-preview>div,.hint { max-width:800px; padding:clamp(16px,3cqw,44px); margin:auto }
-.md-preview :deep(h1),.md-preview :deep(h2) { font-family:'Noto Serif SC',SimSun,serif; line-height:1.4; margin:1.1em 0 .5em }
-.md-preview :deep(h1) { border-bottom:1px solid var(--line); padding-bottom:.5em }
-.md-preview :deep(div > :first-child) { margin-top:0 }
-.md-preview :deep(blockquote) { border-left:3px solid var(--accent); padding:1px 16px; background:#eef4ee; margin:1em 0 }
-.md-preview :deep(a) { color:var(--accent) }.md-preview :deep(code) { font: .92em/1.65 Consolas,monospace; background:#e9f0e9; padding:2px 4px; border-radius:3px }
-.md-preview :deep(pre) { overflow:auto; color:#faffee; background:#193d34; padding:14px; border-radius:6px }.md-preview :deep(pre code) { background:none }
-.md-preview :deep(table) { border-collapse:collapse }.md-preview :deep(:is(th,td)) { border:1px solid var(--line); padding:6px 12px }.md-preview :deep(th) { background:#edf4ee }
-.md-foot,.hint { color:var(--muted); font-size:12px }.md-foot { justify-content:space-between; border-top:1px solid var(--line); padding:5px 12px }
-@container (max-width:680px) { .md-panes{flex-direction:column}.split .md-preview{border-left:0;border-top:1px solid var(--line)}.md-tools{flex-basis:100%}.md-bar{gap:4px}button{min-height:36px}.md-source :deep(.cm-content){font-size:16px} }
+.md-workbench { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--panel); color: var(--ink); container-type: inline-size; }
+.md-bar, .md-tools, .md-modes, .md-foot { display: flex; align-items: center; gap: 3px; }
+.md-bar { flex-wrap: wrap; gap: 10px; padding: 9px 11px; border-block: 1px solid var(--line); background: var(--panel); }
+.md-tools { flex: 1 1 340px; overflow: auto; scrollbar-width: thin; }
+button { min-width: 31px; padding: 6px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font-size: 13px; white-space: nowrap; }
+button:hover:not(:disabled) { border-color: transparent; background: var(--hover-bg); }
+button[aria-label=加粗] { font-weight: bold; }
+button[aria-label=斜体] { font: italic 16px Georgia, serif; }
+button[aria-label=删除线] { text-decoration: line-through; }
+.md-modes { margin-left: auto; padding: 3px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--paper-tint); }
+.md-modes [aria-pressed=true], .md-export { background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+.md-modes [aria-pressed=true]:hover:not(:disabled) { background: var(--accent); }
+.md-export:hover:not(:disabled) { background: var(--accent-strong); }
+.md-panes { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+.md-source, .md-preview { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.md-source :deep(.cm-editor) { height: 100%; background: var(--doc-paper); color: var(--doc-ink); font: 14px/1.85 var(--font-mono); }
+.md-source :deep(.cm-scroller) { overflow: auto; line-height: 1.85; }
+.md-source :deep(.cm-content) { padding: 20px 14px; caret-color: #173a58; }
+.md-source :deep(.cm-gutters) { border: 0; background: #eff5fb; color: #7891a8; }
+.md-source :deep(.cm-activeLine), .md-source :deep(.cm-activeLineGutter) { background: rgba(19, 103, 166, .06); }
+.md-source :deep(.cm-focused) { outline: none; }
+.md-source :deep(.cm-placeholder) { color: #8ca2b5; }
+.md-preview { background: var(--md-preview-bg); color: var(--md-preview-ink); line-height: 1.85; overflow-wrap: anywhere; }
+.split .md-preview { border-left: 1px solid var(--line); }
+.md-preview > div, .hint { max-width: 800px; margin: auto; padding: clamp(18px, 3cqw, 44px); }
+.md-preview :deep(h1), .md-preview :deep(h2) { margin: 1.1em 0 .5em; color: #14324d; font-family: var(--font-display); line-height: 1.4; }
+.md-preview :deep(h1) { padding-bottom: .5em; border-bottom: 1px solid #dce8f1; }
+.md-preview :deep(div > :first-child) { margin-top: 0; }
+.md-preview :deep(blockquote) { margin: 1em 0; padding: 2px 16px; border-left: 3px solid #5c9cca; background: #eff6fc; color: #486782; }
+.md-preview :deep(a) { color: #1367a6; }
+.md-preview :deep(code) { padding: 2px 4px; border-radius: 4px; background: #eaf2f9; color: #173a58; font: .92em/1.65 var(--font-mono); }
+.md-preview :deep(pre) { padding: 14px; overflow: auto; border-radius: 8px; background: #0c334f; color: #e8f5ff; }
+.md-preview :deep(pre code) { background: none; color: inherit; }
+.md-preview :deep(table) { border-collapse: collapse; }
+.md-preview :deep(:is(th, td)) { padding: 6px 12px; border: 1px solid #c4d6e5; }
+.md-preview :deep(th) { background: #edf4fa; }
+.md-foot, .hint { color: var(--muted); font-size: 12px; }
+.md-foot { justify-content: space-between; padding: 6px 13px; border-top: 1px solid var(--line); background: var(--panel); }
+@container (max-width: 680px) {
+  .md-panes { flex-direction: column; }
+  .split .md-preview { border-top: 1px solid var(--line); border-left: 0; }
+  .md-tools { flex-basis: 100%; }
+  .md-bar { gap: 4px; }
+  button { min-height: 36px; }
+  .md-source :deep(.cm-content) { font-size: 16px; }
+}
 </style>

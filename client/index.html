@@ -3,7 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f1f6fa" />
+    <meta name="color-scheme" content="light dark" />
     <title>洛讯</title>
+    <script>
+      ;(() => {
+        try {
+          const saved = localStorage.getItem('luoxun:theme')
+          const theme = saved === 'shore' ? 'shore' : 'tide'
+          document.documentElement.dataset.theme = theme
+          document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'shore' ? '#050f1e' : '#f1f6fa')
+        } catch {
+          document.documentElement.dataset.theme = 'tide'
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>

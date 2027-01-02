@@ -2,7 +2,7 @@ import * as Y from 'yjs'
 
 export const ROOT = 'root'
 export const W = 164, H = 60
-export const palette: [string, string][] = [['松绿', '#176651'], ['湖蓝', '#296896'], ['琥珀', '#a45e17'], ['丁香', '#73589f'], ['珊瑚', '#b24b51']]
+export const palette: [string, string][] = [['湖蓝', '#296896'], ['靛蓝', '#4b62a8'], ['琥珀', '#a45e17'], ['丁香', '#73589f'], ['珊瑚', '#b24b51']]
 
 export function nodeText(map: Y.Map<unknown>, id: string): string {
   const value = map.get(`text:${id}`)

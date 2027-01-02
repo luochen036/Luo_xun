@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 28">
+  <defs><linearGradient id="ice" x2="0.5" y2="1"><stop stop-color="#e3fbff"/><stop offset=".52" stop-color="#70d5ff"/><stop offset="1" stop-color="#537afa"/></linearGradient></defs>
+  <g fill="url(#ice)" stroke="#bfefff" stroke-width=".6">
+    <path id="wing" d="M15 16Q13 6 1 2Q2 15 10 16Q4 18 7 26Q15 24 15 16Z"/>
+    <use href="#wing" transform="translate(32) scale(-1 1)"/>
+  </g>
+  <path d="M16 8L17 16L16 24L15 16Z" fill="#ffe5ad"/>
+</svg>

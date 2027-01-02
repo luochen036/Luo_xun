@@ -4,6 +4,7 @@ import * as Y from 'yjs'
 import { api, connectionLost, me, onEvent } from '../api'
 import { exportDoc, mapSVG, markdownText, renderMarkdown, richDocument, richHTML } from './export'
 import { useNotifications } from '../notifications'
+import ThemeLoader from '../theme/ThemeLoader.vue'
 
 const editors = {
   rich: defineAsyncComponent(() => import('./Rich.vue')),
@@ -258,6 +259,7 @@ onUnmounted(()=>{
     <div v-if="syncError || saveError || connectionLost" role="alert">{{ saveError || syncError || '实时连接已中断，更改暂留当前页面，重连后同步' }} <button @click="sync">重试</button></div>
     <div v-if="exportError" role="alert">{{ exportError }}</div>
     <component v-if="ready" :is="editors[item.kind]" :key="docKey" :doc="doc" />
+    <div v-else class="studio-loader"><ThemeLoader compact label="正在载入文档…" /></div>
     <dialog ref="historyDialog" class="versions" aria-labelledby="versions-title">
       <header><h3 id="versions-title">历史版本 · {{ item.title }}</h3><button aria-label="关闭" @click="historyDialog?.close()">关闭 ×</button></header>
       <p class="hint">恢复会以所选快照生成一个新版本并同步给全部成员；未保存的本地修改将被丢弃。</p>
@@ -286,36 +288,53 @@ onUnmounted(()=>{
 </template>
 
 <style scoped>
-.studio{height:100%;min-width:0;display:flex;flex-direction:column;overflow:hidden;background:#f3f5f0}
-header{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--paper)}
-h2,.readers{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}h2{flex:1;font-size:18px;margin:0}.readers{max-width:34%}small{color:var(--muted)}button{font-size:13px}.save{background:var(--accent);color:white}.del{color:#9b4126}
-.studio>header button{border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:white}
-.studio>header{flex-wrap:wrap;gap:8px}.studio>header h2{min-width:5em}.studio>header button{flex:none;white-space:nowrap}
-.studio>header .save{border-color:transparent;background:var(--accent)}
-div[role=alert]{background:#fff1cf;padding:6px 14px;color:#754811;overflow-wrap:anywhere}
-dialog.versions,dialog.preview{width:min(760px,94vw);max-height:86dvh;border:1px solid var(--line);border-radius:14px;padding:18px 20px;color:var(--ink);background:var(--paper)}
-dialog::backdrop{background:#102f2955}
-dialog header{display:flex;align-items:center;gap:10px;padding:0;border:none;margin-bottom:10px;background:none}
-dialog h3{margin:0;font-size:17px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-dialog button{border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:white;font-size:13px}
-dialog .restore{background:var(--accent);color:white;border-color:transparent}
-.hint{color:var(--muted);font-size:12px;margin:0 0 8px}
-dialog [role=alert]{background:#fff1cf;padding:6px 10px;border-radius:6px;color:#754811;font-size:13px}
-.vlist{max-height:48dvh;overflow:auto;display:flex;flex-direction:column}
-.vrow{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--line);font-size:13px}
-.vrow strong{font-family:Consolas,monospace;min-width:3.5em}
-.vrow span{flex:1;color:var(--muted);min-width:0;overflow-wrap:anywhere}
-.vrow em{font-style:normal;color:#8a5a17;background:#f6ead0;padding:2px 6px;border-radius:5px;font-size:12px;flex:none}
-dialog footer{display:flex;justify-content:flex-end;gap:10px;margin-top:12px;align-items:center}
-dialog footer span{margin-right:auto;color:var(--muted);font-size:12px}
-.preview iframe{width:100%;height:56dvh;border:1px solid var(--line);border-radius:8px;background:white}
-.md-view{max-height:56dvh;overflow:auto;line-height:1.85;overflow-wrap:anywhere;padding:4px}
-.md-view :deep(h1),.md-view :deep(h2){line-height:1.4;margin:1em 0 .5em}
-.md-view :deep(blockquote){border-left:3px solid var(--accent);padding:1px 16px;background:#eef4ee;margin:1em 0}
-.md-view :deep(code){font:.92em/1.65 Consolas,monospace;background:#e9f0e9;padding:2px 4px;border-radius:3px}
-.md-view :deep(pre){overflow:auto;color:#faffee;background:#193d34;padding:14px;border-radius:6px}.md-view :deep(pre code){background:none}
-.md-view :deep(table){border-collapse:collapse}.md-view :deep(:is(th,td)){border:1px solid var(--line);padding:6px 12px}
-.svg-view{max-height:56dvh;overflow:auto;background:#f7faf7;border:1px solid var(--line);border-radius:8px;padding:12px}
-.svg-view :deep(svg){max-width:100%;height:auto}
-@media(max-width:700px){header{gap:6px;flex-wrap:wrap;padding:8px}h2{font-size:15px}.readers{order:5;max-width:100%;width:100%}.vrow{flex-wrap:wrap}.vrow span{flex-basis:100%;order:5}}
+.studio { height: 100%; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--ink); }
+.studio > header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--line); background: var(--panel); }
+h2, .readers { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+h2 { flex: 1; min-width: 5em; margin: 0; color: var(--ink-strong); font: 600 19px/1.4 var(--font-display); letter-spacing: .04em; }
+.readers { max-width: 34%; }
+small { color: var(--muted); font-size: 12px; }
+.studio > header button { flex: none; padding: 7px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--input-bg); color: var(--ink); font-size: 12.5px; white-space: nowrap; }
+.studio > header button:hover:not(:disabled) { border-color: var(--line-strong); background: var(--hover-bg); }
+.studio > header .save { border-color: transparent; background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+.studio > header .save:hover:not(:disabled) { border-color: transparent; background: var(--accent-strong); }
+.studio > header .del, .del { color: var(--danger); }
+.studio-loader { flex: 1; display: grid; place-items: center; }
+div[role=alert] { padding: 8px 16px; border-bottom: 1px solid var(--warn-line); background: var(--warn-soft); color: var(--warn); overflow-wrap: anywhere; }
+div[role=alert] button { margin-left: 8px; padding: 4px 9px; border: 1px solid var(--warn-line); border-radius: 7px; background: transparent; color: inherit; font-size: 12px; text-decoration: underline; }
+dialog.versions, dialog.preview { width: min(760px, 94vw); max-height: 86dvh; padding: 20px 22px; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow-lg); }
+dialog::backdrop { background: rgba(3, 16, 30, .56); backdrop-filter: blur(4px); }
+dialog header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 0; border: none; background: none; }
+dialog h3 { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--ink-strong); font: 600 17px/1.4 var(--font-display); letter-spacing: .04em; text-overflow: ellipsis; white-space: nowrap; }
+dialog button { padding: 7px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--input-bg); color: var(--ink); font-size: 12.5px; }
+dialog button:hover:not(:disabled) { border-color: var(--line-strong); background: var(--hover-bg); }
+dialog .restore { border-color: transparent; background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+dialog .restore:hover:not(:disabled) { border-color: transparent; background: var(--accent-strong); }
+.hint { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 1.65; }
+dialog [role=alert] { padding: 7px 10px; border: 1px solid var(--warn-line); border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: 13px; }
+.vlist { display: flex; flex-direction: column; max-height: 48dvh; overflow: auto; }
+.vrow { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+.vrow strong { min-width: 3.5em; font-family: var(--font-mono); color: var(--ink-strong); }
+.vrow span { flex: 1; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.vrow em { flex: none; padding: 2px 7px; border: 1px solid var(--warn-line); border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-size: 11.5px; font-style: normal; }
+dialog footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+dialog footer span { margin-right: auto; color: var(--muted); font-size: 12px; }
+.preview iframe { width: 100%; height: 56dvh; border: 1px solid var(--line); border-radius: 10px; background: #ffffff; }
+.md-view { max-height: 56dvh; overflow: auto; padding: 22px 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--md-preview-bg); color: var(--md-preview-ink); font-size: 14px; line-height: 1.85; overflow-wrap: anywhere; }
+.md-view :deep(h1), .md-view :deep(h2) { margin: 1em 0 .5em; line-height: 1.4; }
+.md-view :deep(blockquote) { margin: 1em 0; padding: 1px 16px; border-left: 3px solid var(--accent); background: rgba(18, 103, 166, .06); }
+.md-view :deep(code) { padding: 2px 4px; border-radius: 4px; background: rgba(18, 50, 80, .08); font: .92em/1.65 var(--font-mono); }
+.md-view :deep(pre) { padding: 14px; overflow: auto; border-radius: 8px; background: var(--code-bg); color: var(--code-ink); }
+.md-view :deep(pre code) { background: none; }
+.md-view :deep(table) { border-collapse: collapse; }
+.md-view :deep(:is(th, td)) { padding: 6px 12px; border: 1px solid var(--line-strong); }
+.svg-view { max-height: 56dvh; overflow: auto; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--md-preview-bg); }
+.svg-view :deep(svg) { max-width: 100%; height: auto; }
+@media (max-width: 700px) {
+  header { gap: 6px; flex-wrap: wrap; padding: 9px; }
+  h2 { font-size: 15px; }
+  .readers { order: 5; width: 100%; max-width: 100%; }
+  .vrow { flex-wrap: wrap; }
+  .vrow span { flex-basis: 100%; order: 5; }
+}
 </style>

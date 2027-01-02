@@ -4,6 +4,7 @@ import { createRouter, createWebHashHistory, RouterView } from 'vue-router'
 import App from './App.vue'
 import Admin from './Admin.vue'
 import NotificationCenter from './NotificationCenter.vue'
+import './theme/theme.css'
 
 const router = createRouter({
   history: createWebHashHistory(),
