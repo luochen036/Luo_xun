@@ -34,11 +34,13 @@ async function openWindow() {
   await window.loadFile(page)
   if (smoke) {
     const ready = await window.webContents.executeJavaScript(`Boolean(
-      window.localFiles && window.lxSession && document.querySelector('#app .gate, #app .workspace') &&
-      document.querySelector('.theme-option.tide') && document.querySelector('.theme-option.shore')
+      window.localFiles && window.lxSession &&
+      document.querySelector('#app .gate .signin .enter, #app .workspace .rail-tab') &&
+      ['tide', 'shore'].includes(document.documentElement.dataset.theme) &&
+      getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
     )`)
-    if (!ready) throw new Error('Desktop workspace or theme controls did not mount')
-    console.log('Electron + Vue + theme controls OK')
+    if (!ready) throw new Error('Desktop workspace or theme bootstrap did not mount')
+    console.log('Electron + Vue + theme bootstrap OK')
     app.quit()
   }
 }

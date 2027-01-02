@@ -131,7 +131,6 @@ async function submit(){
             <small translate="no">LUOXUN / 局域网协作工作台</small>
           </span>
         </div>
-        <span class="theme-badge"><i aria-hidden="true"></i>{{ isShore ? '守岸人 · 星海回响' : '海蓝白 · 简净' }}</span>
       </header>
 
       <div class="cover-stage">
@@ -158,7 +157,6 @@ async function submit(){
     <main class="signin-panel">
       <div class="signin-top">
         <span class="signin-state"><i aria-hidden="true"></i>{{ isShore ? '黑海岸的灯火已点亮' : '安全连接 · 局域网工作台' }}</span>
-        <ThemeSwitch />
       </div>
       <form class="signin" @submit.prevent="submit">
         <p class="eyebrow">{{ signinKicker }}</p>
@@ -223,9 +221,8 @@ async function submit(){
       <blockquote class="quote rail-quote" aria-label="相信奇迹的人，本身和奇迹一样了不起！-----洛尘">
         <p>相信奇迹的人，本身和奇迹一样了不起！<cite>-----洛尘</cite></p>
       </blockquote>
-      <ThemeSwitch compact class="rail-theme" />
 
-      <button class="identity" :title="`${me.username} · ${selfStatus}，点击设置状态`" :aria-label="`我的状态：${selfStatus}`" @click="openPresence">
+      <button class="identity" :title="`${me.username} · ${selfStatus}，点击打开状态与主题设置`" :aria-label="`打开状态与主题设置，当前状态：${selfStatus}`" @click="openPresence">
         <span class="identity-avatar" aria-hidden="true">{{ Array.from(me.username)[0] }}</span>
         <i :class="[selfState, {live: selfState==='online'}]" aria-hidden="true"></i>
         <span class="identity-copy"><b>{{ me.username }}</b><small>{{ selfStatus }}</small></span>
@@ -243,8 +240,9 @@ async function submit(){
 
     <dialog ref="presenceDialog" class="status-dialog" aria-labelledby="status-title">
       <form @submit.prevent="savePresence">
-        <p class="eyebrow">PRESENCE</p>
-        <h3 id="status-title">我的状态</h3>
+        <p class="eyebrow">PROFILE &amp; APPEARANCE</p>
+        <h3 id="status-title">我的状态与主题</h3>
+        <h4 class="section-title">在线状态</h4>
         <p class="presence-hint">好友会实时看到你的状态。断开连接后自动显示离线。</p>
         <label v-for="mode in (['online','offline','custom'] as PresenceStatus[])" :key="mode">
           <input type="radio" name="presence" :value="mode" v-model="presenceMode">
@@ -252,6 +250,11 @@ async function submit(){
         </label>
         <input v-if="presenceMode==='custom'" v-model.trim="customText" maxlength="30" required aria-label="自定义状态内容" placeholder="例如：实验中，稍后回复">
         <p v-if="presenceIssue" class="presence-error" role="alert">{{ presenceIssue }}</p>
+        <section class="theme-section" aria-labelledby="theme-section-title">
+          <h4 id="theme-section-title" class="section-title">界面主题</h4>
+          <p class="theme-hint">海蓝白简洁朴素，守岸人主题加入星海与蓝蝶元素。选择后立即生效并保存在本机。</p>
+          <ThemeSwitch />
+        </section>
         <footer><button type="button" :disabled="presenceBusy" @click="presenceDialog?.close()">取消</button><button class="primary" :disabled="presenceBusy">{{ presenceBusy ? '保存中…' : '保存状态' }}</button></footer>
       </form>
     </dialog>
@@ -283,9 +286,6 @@ async function submit(){
 .shore-cover .brand-seal { background: linear-gradient(140deg, #ecd3a2, #b98f4d); color: #081a2e; box-shadow: 0 8px 28px rgba(224, 194, 138, .24); }
 .tide-scene { position: absolute; right: -20%; bottom: -12%; width: min(68vw, 800px); height: auto; opacity: .9; }
 .cover-top { display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
-.theme-badge { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border: 1px solid var(--cover-line); border-radius: 999px; background: var(--cover-chip); color: var(--cover-ink); font-size: 11px; letter-spacing: .09em; white-space: nowrap; backdrop-filter: blur(8px); }
-.theme-badge i { width: 6px; height: 6px; border-radius: 50%; background: #cfeaff; box-shadow: 0 0 10px rgba(190, 229, 255, .8); }
-.shore-cover .theme-badge i { background: #e3ca96; box-shadow: 0 0 10px rgba(227, 202, 150, .75); }
 .cover-stage { flex: 1; display: flex; align-items: center; padding: clamp(8px, 4vh, 34px) 0; }
 .cover-copy { width: min(500px, 94%); }
 .cover-copy .eyebrow { margin-bottom: 18px; color: var(--cover-muted); letter-spacing: .18em; }
@@ -316,7 +316,7 @@ async function submit(){
 .cover-foot { display: flex; justify-content: space-between; gap: 16px; color: var(--cover-muted); font: 9.5px/1.5 var(--font-mono); letter-spacing: .12em; opacity: .78; }
 
 .signin-panel { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 22px; min-width: 0; min-height: 100dvh; padding: clamp(24px, 3.2vw, 48px) clamp(26px, 5vw, 88px) clamp(20px, 3vw, 32px); overflow: auto; background-color: var(--bg); background-image: radial-gradient(62% 46% at 100% 0%, var(--accent-soft), transparent 74%), var(--bg-pattern); background-size: auto, var(--bg-size); }
-.signin-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; width: 100%; max-width: 520px; margin: 0 auto; }
+.signin-top { display: flex; align-items: center; justify-content: center; width: 100%; max-width: 520px; margin: 0 auto; }
 .signin-state { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; letter-spacing: .04em; white-space: nowrap; }
 .signin-state i { width: 6px; height: 6px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 4px var(--success-soft); }
 html[data-theme="shore"] .signin-state i { background: var(--gold); box-shadow: 0 0 0 4px var(--gold-soft); }
@@ -373,7 +373,6 @@ html[data-theme="shore"] .mail-icon b { background: #ddc38c; color: #0a2138; box
 .rail-quote p { color: var(--rail-ink); font-size: 12.5px; line-height: 1.8; letter-spacing: .04em; }
 .rail-quote cite { display: block; margin-top: 4px; color: var(--rail-muted); font: 10px/1.4 var(--font-mono); font-style: normal; letter-spacing: .07em; }
 html[data-theme="shore"] .rail-quote cite { color: var(--gold); }
-.rail-theme { width: 100%; margin: 0 0 8px; --paper-tint: rgba(255, 255, 255, .05); --paper: rgba(255, 255, 255, .1); --line: var(--rail-line); --line-strong: rgba(255, 255, 255, .22); --ink: var(--rail-ink); --ink-strong: var(--rail-ink); --muted: var(--rail-muted); --accent-soft: rgba(255, 255, 255, .08); --gold-soft: rgba(216, 190, 134, .11); --shadow-sm: none; }
 .identity { position: relative; display: flex; align-items: center; gap: 9px; width: 100%; margin-top: 2px; padding: 9px 8px; border: 1px solid var(--rail-line); border-radius: 13px; background: rgba(255, 255, 255, .055); color: var(--rail-ink); text-align: left; }
 .identity:hover { border-color: var(--rail-line); background: var(--rail-hover); }
 .identity-avatar { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 11px; background: rgba(255, 255, 255, .12); color: var(--rail-ink); font: 600 16px/1 var(--font-display); }
@@ -395,11 +394,13 @@ html[data-theme="shore"] .identity > i { box-shadow: 0 0 0 2px #071a31; }
 .reconnecting { position: absolute; z-index: 20; top: 0; left: 50%; width: max-content; max-width: 94%; margin: 0; padding: 7px 16px; border: 1px solid var(--warn-line); border-top: 0; border-radius: 0 0 12px 12px; background: var(--warn-soft); color: var(--warn); font-size: 12.5px; transform: translateX(-50%); box-shadow: var(--shadow-md); }
 .reconnecting button { margin-left: 8px; padding: 3px 8px; border: 0; border-radius: 6px; background: transparent; color: inherit; font-size: 12px; text-decoration: underline; }
 
-.status-dialog { width: min(410px, 92vw); padding: 26px; border: 1px solid var(--line); border-radius: 20px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow-lg); }
+.status-dialog { width: min(430px, 94vw); max-height: min(92dvh, 780px); padding: 24px 26px; overflow: auto; border: 1px solid var(--line); border-radius: 20px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow-lg); }
 .status-dialog::backdrop { background: rgba(3, 16, 30, .56); backdrop-filter: blur(5px); }
 .status-dialog form > .eyebrow { margin-bottom: 6px; color: var(--accent); }
 .status-dialog h3 { margin: 0 0 6px; color: var(--ink-strong); font: 600 24px/1.3 var(--font-display); letter-spacing: .05em; }
-.presence-hint { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.65; }
+.status-dialog .section-title { margin: 16px 0 8px; color: var(--ink-strong); font-size: 13px; font-weight: 600; letter-spacing: .06em; }
+.status-dialog h3 + .section-title { margin-top: 2px; }
+.presence-hint { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.65; }
 .status-dialog form > label { display: flex; align-items: center; gap: 9px; margin: 8px 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--input-bg-soft); cursor: pointer; }
 .status-dialog form > label:hover { border-color: var(--line-strong); }
 .status-dialog form > label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
@@ -407,6 +408,10 @@ html[data-theme="shore"] .identity > i { box-shadow: 0 0 0 2px #071a31; }
 .status-dialog form > label span { margin-left: auto; color: var(--muted); font-size: 12px; }
 .status-dialog input[type="text"], .status-dialog input:not([type]) { width: 100%; margin: 8px 0 4px; padding: 11px 12px; }
 .presence-error { margin: 8px 0 0; color: var(--danger); font-size: 12.5px; }
+.theme-section { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.theme-section .section-title { margin-top: 0; }
+.theme-hint { margin: 0 0 10px; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.theme-section :deep(.theme-switch) { width: 100%; max-width: none; }
 .status-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .status-dialog footer button { padding: 9px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--input-bg); color: var(--ink); font-size: 13px; }
 .status-dialog .primary { border-color: transparent; background: var(--accent); color: var(--accent-contrast); font-weight: 600; }
@@ -421,7 +426,6 @@ html[data-theme="shore"] .identity > i { box-shadow: 0 0 0 2px #071a31; }
   .shore-rail .rail-tab, .shore-rail .rail-tools button { padding-block:4px; }
   .shore-rail .rail-quote { padding:6px 10px; margin-bottom:3px; text-align:center; background:none; border:0; }
   .shore-rail .rail-quote p { font-size:12px; line-height:1.5; }
-  .shore-rail .rail-theme { margin-bottom:2px; }
 }
 @media (min-width:1121px) and (max-height:760px) {
   .shore-rail .rail-quote { display:none; }
@@ -432,7 +436,7 @@ html[data-theme="shore"] .identity > i { box-shadow: 0 0 0 2px #071a31; }
   .shore-rail .identity { margin-top:auto; }
   .rail { align-items: center; width: 92px; padding: 16px 10px 12px; gap: 4px; }
   .rail-brand { padding: 0 0 14px; }
-  .rail-brand-copy, .rail-label, .rail-tab .rail-copy, .rail-tools .rail-copy, .rail-quote, .rail-theme, .identity-copy, .identity > svg { display: none; }
+  .rail-brand-copy, .rail-label, .rail-tab .rail-copy, .rail-tools .rail-copy, .rail-quote, .identity-copy, .identity > svg { display: none; }
   .rail-nav, .rail-tools { align-items: center; width: 100%; }
   .rail-tab, .rail-tools button { justify-content: center; padding: 10px 8px; }
   .identity { justify-content: center; padding: 9px 8px; }
@@ -466,7 +470,6 @@ html[data-theme="shore"] .identity > i { box-shadow: 0 0 0 2px #071a31; }
   .brand-seal { width: 38px; height: 38px; border-radius: 12px; font-size: 19px; }
   .cover .brand-copy strong { font-size: 19px; }
   .brand-copy small { font-size: 8.5px; letter-spacing: .1em; }
-  .theme-badge { display: none; }
   .cover-stage { padding: 8px 0 0; }
   .cover-copy .eyebrow { margin-bottom: 8px; font-size: 9.5px; letter-spacing: .13em; }
   .cover-copy h2 { font-size: clamp(25px, 7.2vw, 32px); line-height: 1.3; }
@@ -475,9 +478,7 @@ html[data-theme="shore"] .identity > i { box-shadow: 0 0 0 2px #071a31; }
   .cover-quote p { font-size: 12px; line-height: 1.65; letter-spacing: .02em; }
   .cover-quote cite { display: block; margin-left: 0; font-size: 9.5px; }
   .signin-panel { gap: 16px; padding: 20px 20px calc(20px + env(safe-area-inset-bottom)); }
-  .signin-top { justify-content: center; max-width: none; }
-  .signin-state { display: none; }
-  .signin-top .theme-switch { width: min(330px, 100%); }
+  .signin-top { display: none; }
   .signin { padding-top: 0; }
   .signin h1 { font-size: 30px; }
   .signin-lead { margin-bottom: 20px; }
@@ -485,7 +486,7 @@ html[data-theme="shore"] .identity > i { box-shadow: 0 0 0 2px #071a31; }
 
   .workspace { flex-direction: column-reverse; }
   .rail { flex-direction: row; align-items: center; gap: 2px; width: 100%; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); overflow: visible; box-shadow: 0 -8px 28px rgba(6, 30, 52, .16); }
-  .rail::before, .rail-brand, .rail-label, .rail-spacer, .rail-quote, .rail-theme, .rail > .shore-charm { display: none; }
+  .rail::before, .rail-brand, .rail-label, .rail-spacer, .rail-quote, .rail > .shore-charm { display: none; }
   .rail-nav, .rail-tools { flex-direction: row; gap: 2px; width: auto; min-width: 0; }
   .rail-nav { flex: 3 1 0; }
   .rail-tools { flex: 2 1 0; }

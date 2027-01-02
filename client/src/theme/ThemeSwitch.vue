@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { theme, setTheme, themeMeta, type ThemeId } from './theme'
 
-defineProps<{ compact?: boolean }>()
-
 const options: { id: ThemeId; icon: string }[] = [
   { id: 'tide', icon: 'M3 12c2.4 0 2.4-2 4.8-2s2.4 2 4.8 2 2.4-2 4.8-2 2.4 2 4.8 2M3 16.5c2.4 0 2.4-2 4.8-2s2.4 2 4.8 2 2.4-2 4.8-2 2.4 2 4.8 2' },
   { id: 'shore', icon: 'M12 12c-2.7-5.2-7-6.5-8.1-3.6-.9 2.4 2.4 4.5 8.1 3.6Zm0 0c2.7-5.2 7-6.5 8.1-3.6.9 2.4-2.4 4.5-8.1 3.6Zm0 0c-2.6 1-4.6 3.5-3.2 5.1 1.1 1.3 3.2-.7 3.2-5.1Zm0 0c2.6 1 4.6 3.5 3.2 5.1-1.1 1.3-3.2-.7-3.2-5.1ZM12 7v9' },
@@ -10,7 +8,7 @@ const options: { id: ThemeId; icon: string }[] = [
 </script>
 
 <template>
-  <div class="theme-switch" :class="{ compact }" role="group" aria-label="界面主题">
+  <div class="theme-switch" role="group" aria-label="选择界面主题">
     <button
       v-for="option in options"
       :key="option.id"
@@ -112,30 +110,6 @@ const options: { id: ThemeId; icon: string }[] = [
   letter-spacing: .05em;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.theme-switch.compact {
-  width: 100%;
-  padding: 3px;
-  border-radius: 11px;
-}
-.theme-switch.compact .theme-option {
-  justify-content: center;
-  gap: 5px;
-  padding: 6px 4px;
-  border-radius: 8px;
-}
-.theme-switch.compact .theme-option svg {
-  width: 18px;
-  height: 18px;
-  padding: 2px;
-  border-radius: 6px;
-}
-.theme-switch.compact .theme-option b {
-  font-size: 11px;
-  letter-spacing: .02em;
-}
-.theme-switch.compact .theme-option small {
-  display: none;
 }
 @media (max-width: 520px) {
   .theme-option {
