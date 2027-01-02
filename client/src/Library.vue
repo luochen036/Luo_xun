@@ -95,7 +95,7 @@ async function confirmAction() {
       <button @click="open('新建目录')">新建目录</button>
       <input v-model="query" type="search" aria-label="搜索当前目录" placeholder="搜索当前目录">
     </div>
-    <p>全体空间成员可管理 · {{ desktop ? '单项 ≤ 512 MiB，文件夹整包保存' : '网页 ≤ 20 MiB，大文件和文件夹请用桌面端' }}</p>
+    <p>全体空间成员可管理 · {{ desktop ? '单项 ≤ 512 MiB，文件夹整包保存' : '网页 ≤ 20 MiB，文件夹下载为 ZIP' }}</p>
     <div v-if="task || phase || error" class="progress" role="status">
       <b v-if="task">{{ task.name }} · {{ size(task.offset) }} / {{ size(task.size) }}</b> {{ phase }}
       <progress v-if="task" :value="task.offset" :max="task.size || 1" />
@@ -121,8 +121,8 @@ async function confirmAction() {
       </div>
       <div class="actions">
         <template v-if="row.file_id">
-          <small v-if="!desktop && (row.folder || row.size>webLimit)">请用桌面端接收</small>
-          <button v-else :disabled="busy || !!task" @click="download(row)">{{ row.folder?'保存文件夹':'下载' }}</button>
+          <small v-if="!desktop && row.size>webLimit">超过 20 MiB，请用桌面端接收</small>
+          <button v-else :disabled="busy || !!task" @click="download(row)">{{ row.folder ? (desktop ? '保存文件夹' : '下载 ZIP') : '下载' }}</button>
         </template>
         <button @click="open('重命名',row)">重命名</button><button @click="open('移动',row)">移动</button><button class="danger" @click="open('删除',row)">删除</button>
       </div>

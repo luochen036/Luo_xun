@@ -12,14 +12,14 @@ export const themeMeta: Record<ThemeId, { label: string; hint: string; loader: s
 const isTheme = (value: unknown): value is ThemeId => value === 'tide' || value === 'shore'
 
 function initialTheme(): ThemeId {
-  if (typeof document === 'undefined') return 'tide'
+  if (typeof document === 'undefined') return 'shore'
   const presets = document.documentElement.dataset.theme
   if (isTheme(presets)) return presets
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY)
     if (isTheme(saved)) return saved
   } catch { /* storage unavailable */ }
-  return 'tide'
+  return 'shore'
 }
 
 export const theme = ref<ThemeId>(initialTheme())

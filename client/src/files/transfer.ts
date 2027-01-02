@@ -39,8 +39,8 @@ export const desktop = !!local
 const block = 4 * 1024 ** 2
 export const webLimit = 20 * 1024 ** 2
 
-async function hash(blob: Blob) {
-  if (blob.size > webLimit) throw Error('即时传输仅支持 20 MiB 以内的文件')
+async function hash(blob: Blob, limit = webLimit) {
+  if (blob.size > limit) throw Error('即时传输仅支持 20 MiB 以内的文件')
   if (!crypto.subtle) throw Error('请通过 HTTPS 访问，或使用桌面端进行 SHA-256 校验')
   const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
@@ -62,6 +62,7 @@ export function useTransfer(refresh: () => void, space?: string, channel = '') {
   const busy = ref(false), retry = ref(false), phase = ref(''), error = ref('')
   const records: string[] = []
   const chunks: ArrayBuffer[] = []
+  let lastZip: { sha: string; name: string; size: number; digest: string } | undefined
   const session = new AbortController()
   onBeforeUnmount(() => session.abort())
   function active() {
@@ -163,15 +164,33 @@ export function useTransfer(refresh: () => void, space?: string, channel = '') {
           chunks.length = t.offset = 0
           throw Error('下载校验失败，请重新下载')
         }
-        saveBlob(blob, t.name)
-        if (library) {
-          phase.value = '下载内容校验通过，已交给浏览器保存'
-          pushNotice({ kind: 'success', title: '资源已下载并校验', text: t.name })
-        } else phase.value = '待验证 · 保存后请重新选择该文件复核'
-        return
+        let output = blob
+        if (t.folder) {
+          const { folderZip } = await import('./folderZip')
+          output = await folderZip(blob, t.name)
+          if (!library) lastZip = { sha: t.sha, name: t.name, size: output.size, digest: await hash(output, output.size) }
+        }
+        active()
+        if (t.folder && t.file) {
+          if (t.file.size !== output.size || await hash(t.file, output.size) !== lastZip?.digest) {
+            chunks.length = 0
+            task.value = null
+            throw Error('所选 ZIP 与该文件夹不一致，请重新选择下载的原始 ZIP')
+          }
+          // The server tracks the LXF1 digest, not the converted ZIP digest.
+          t.digest = t.sha
+        } else {
+          saveBlob(output, t.folder ? `${t.name}.zip` : t.name)
+          if (library) {
+            phase.value = '下载内容校验通过，已交给浏览器保存'
+            pushNotice({ kind: 'success', title: '资源已下载并校验', text: t.name })
+          } else phase.value = t.folder ? '待验证 · 请重选下载的原始 ZIP 复核' : '待验证 · 保存后请重新选择该文件复核'
+          return
+        }
+      } else {
+        t.digest = await local.finish(scope, t.key)
+        t.saved = t.digest === t.sha
       }
-      t.digest = await local.finish(scope, t.key)
-      t.saved = t.digest === t.sha
     }
     if (library) {
       if (t.digest && t.digest !== t.sha) throw Error('本地校验失败，请重试')
@@ -263,8 +282,14 @@ export function useTransfer(refresh: () => void, space?: string, channel = '') {
     return run(async () => {
       if (local) return local.save(scope, { ...item })
       if (item.size > webLimit || !crypto.subtle) throw Error('请使用桌面端，或在 HTTPS 网页收取 20 MiB 以内的文件')
+      let digest: string | undefined
+      if (file && !item.folder) digest = await hash(file)
+      if (file && item.folder && lastZip?.sha === item.server_sha256 && lastZip.name === item.name) {
+        if (file.size !== lastZip.size || await hash(file, lastZip.size) !== lastZip.digest) throw Error('请重新选择该文件夹下载的原始 ZIP')
+        digest = item.server_sha256
+      }
       return { key: '', name: item.name, size: item.size, sha: item.server_sha256, offset: 0, transfer: item.id,
-        object: item.file_id, digest: file ? await hash(file) : undefined }
+        object: item.file_id, folder: item.folder, file: item.folder ? file : undefined, digest }
     })
   }
   function resume() {

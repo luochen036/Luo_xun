@@ -118,10 +118,10 @@ const clock = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit
         </div>
         <span :class="row.status">{{ statuses[row.status] }}</span>
         <div v-if="inbox" class="actions">
-          <small v-if="!desktop && (row.folder || row.size > webLimit)">请用桌面端接收</small>
+          <small v-if="!desktop && row.size > webLimit">超过 20 MiB，请用桌面端接收</small>
           <template v-else>
-            <button :disabled="busy || !!task" @click="receive(row)">{{ row.folder ? '保存文件夹' : row.status === 'created' ? '下载' : '重新下载' }}</button>
-            <button v-if="!desktop && row.status === 'downloading'" :disabled="busy || !!task" class="primary" @click="review(row)">选取已保存文件复核</button>
+            <button :disabled="busy || !!task" @click="receive(row)">{{ row.folder ? (desktop ? '保存文件夹' : '下载 ZIP') : row.status === 'created' ? '下载' : '重新下载' }}</button>
+            <button v-if="!desktop && row.status === 'downloading'" :disabled="busy || !!task" class="primary" @click="review(row)">{{ row.folder ? '选取原始 ZIP 复核' : '选取已保存文件复核' }}</button>
           </template>
         </div>
       </div>

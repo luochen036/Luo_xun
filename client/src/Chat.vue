@@ -461,8 +461,8 @@ function start(friend?: Person) {
               <span class="file-kind" aria-hidden="true">{{ m.attachment.folder ? '文件夹' : '文件' }}</span>
               <span class="file-copy"><strong>{{ m.attachment.name }}</strong><small>{{ m.attachment.folder ? '文件夹' : size(m.attachment.size) }} · 摘要一致</small></span>
               <template v-if="m.sender_id !== me?.id">
-                <small v-if="!desktop && (m.attachment.folder || m.attachment.size > webLimit)">请用桌面端接收</small>
-                <button v-else type="button" :disabled="transferBusy || !!transferTask" @click="downloadAttachment(m)">{{ m.attachment.folder ? '保存文件夹' : '下载' }}</button>
+                <small v-if="!desktop && m.attachment.size > webLimit">超过 20 MiB，请用桌面端接收</small>
+                <button v-else type="button" :disabled="transferBusy || !!transferTask" @click="downloadAttachment(m)">{{ m.attachment.folder ? (desktop ? '保存文件夹' : '下载 ZIP') : '下载' }}</button>
               </template>
             </div>
             <p v-if="m.content" class="caption">{{ m.content }}</p>
@@ -495,9 +495,9 @@ function start(friend?: Person) {
           <div v-if="transferPhase" class="transfer-phase">{{ transferPhase }}</div>
           <p v-if="transferError" class="transfer-error" role="alert">{{ transferError }}</p>
           <small v-if="transferTask">{{ transferTask.offset.toLocaleString() }} / {{ transferTask.size.toLocaleString() }} B</small>
-          <div v-if="(transferTask && !transferBusy) || (!desktop && lastDownload && transferPhase.includes('待验证'))" class="transfer-actions">
+          <div v-if="!transferBusy && (transferTask || (!desktop && lastDownload && (transferPhase.includes('待验证') || transferError)))" class="transfer-actions">
             <button v-if="transferTask && !transferBusy" type="button" class="plain" @click="resumeTransfer">继续</button>
-            <button v-if="!desktop && lastDownload && transferPhase.includes('待验证')" type="button" class="plain" @click="pickSaved">重选已保存文件复核</button>
+            <button v-if="!desktop && lastDownload && !transferTask" type="button" class="plain" @click="pickSaved">{{ lastDownload.folder ? '重选原始 ZIP 复核' : '重选已保存文件复核' }}</button>
             <button v-if="transferTask && !transferBusy" type="button" class="plain" @click="discardTransfer">移除任务</button>
           </div>
         </div>
@@ -508,7 +508,7 @@ function start(friend?: Person) {
             <button type="button" class="attach" :disabled="transferBusy || !!transferTask" :title="desktop ? '发送文件，支持进度与续传' : '发送文件（20 MiB 内）'" @click="pickFile">
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5h6l4 4v11H5zM11 2.5v4h4M7.5 11h5M7.5 14h5"/></svg>文件
             </button>
-            <button type="button" class="attach" :disabled="transferBusy || !!transferTask || !desktop" :title="desktop ? '发送文件夹，支持进度与续传' : '文件夹传输请使用桌面端'" @click="pickFolder">
+            <button type="button" class="attach" :disabled="transferBusy || !!transferTask || !desktop" :title="desktop ? '发送文件夹，支持进度与续传' : '发送文件夹请使用桌面端'" @click="pickFolder">
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 6.5h5l1.7 2h8.3v8h-15z"/></svg>文件夹
             </button>
             <button type="button" class="attach" :disabled="transferBusy || !!transferTask" title="发送图片（20 MiB 内，发送前可预览）" @click="pickImage">
